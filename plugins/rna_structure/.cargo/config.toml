@@ -1,0 +1,8 @@
+[build]
+target = "wasm32-unknown-unknown"
+
+# Typst runs plugins with SIMD since 0.14.0. It rejects relaxed SIMD.
+# Loop autovectorization slows the `rna_puzzler` layout by about 10%, so only
+# the explicit `fearless_simd` kernels are vectorized.
+[target.wasm32-unknown-unknown]
+rustflags = ["-Ctarget-feature=+simd128", "-Cno-vectorize-loops"]

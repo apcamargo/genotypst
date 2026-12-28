@@ -2,6 +2,7 @@
 name = "genotypst"
 version = "0.12.0"
 entrypoint = "src/lib.typ"
+compiler = "0.14.0"
 authors = ["Antonio Camargo <https://github.com/apcamargo>"]
 license = "MIT"
 description = "genotypst: A package for bioinformatics data analysis and visualization."

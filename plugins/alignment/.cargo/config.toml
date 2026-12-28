@@ -1,2 +1,6 @@
 [build]
 target = "wasm32-unknown-unknown"
+
+# Typst runs plugins with SIMD since 0.14.0. It rejects relaxed SIMD.
+[target.wasm32-unknown-unknown]
+rustflags = ["-Ctarget-feature=+simd128"]

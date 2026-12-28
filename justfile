@@ -6,7 +6,8 @@ all: fmt build-plugins compile-docs
 # Run all formatters
 fmt: fmt-typst fmt-rust fmt-toml
 
-# Build all WASM plugins
+# Build all WASM plugins. Cargo reads the SIMD flags in `.cargo/config.toml` only
+# when it runs from the plugin's directory.
 build-plugins: setup-wasm build-tree build-alignment build-genome-map build-rna-structure
 
 # Compile all documentation
@@ -30,22 +31,22 @@ setup-wasm:
 
 # Build tree plugin
 build-tree: setup-wasm
-    cargo build --release --target wasm32-unknown-unknown --manifest-path plugins/tree/Cargo.toml
+    cd plugins/tree && cargo build --release --target wasm32-unknown-unknown
     cp plugins/tree/target/wasm32-unknown-unknown/release/tree.wasm src/tree/tree.wasm
 
 # Build alignment plugin
 build-alignment: setup-wasm
-    cargo build --release --target wasm32-unknown-unknown --manifest-path plugins/alignment/Cargo.toml
+    cd plugins/alignment && cargo build --release --target wasm32-unknown-unknown
     cp plugins/alignment/target/wasm32-unknown-unknown/release/seq_align.wasm src/alignment/alignment.wasm
 
 # Build genome-map plugin
 build-genome-map: setup-wasm
-    cargo build --release --target wasm32-unknown-unknown --manifest-path plugins/genome_map/Cargo.toml
+    cd plugins/genome_map && cargo build --release --target wasm32-unknown-unknown
     cp plugins/genome_map/target/wasm32-unknown-unknown/release/genome_map.wasm src/genome_map/genome_map.wasm
 
 # Build RNA secondary structure plugin
 build-rna-structure: setup-wasm
-    cargo build --release --target wasm32-unknown-unknown --manifest-path plugins/rna_structure/Cargo.toml
+    cd plugins/rna_structure && cargo build --release --target wasm32-unknown-unknown
     cp plugins/rna_structure/target/wasm32-unknown-unknown/release/rna_structure.wasm src/rna_structure/rna_structure.wasm
 
 # Compile the manual PDF
