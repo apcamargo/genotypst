@@ -28,9 +28,13 @@
 /// - value (int): The value to convert.
 /// -> int, float
 #let _convert-infinity(value) = {
-  if value == -2147483648 { -float.inf } else if value == 2147483647 {
+  if value == -2147483648 {
+    -float.inf
+  } else if value == 2147483647 {
     float.inf
-  } else { value }
+  } else {
+    value
+  }
 }
 
 /// Executes pairwise alignment through the WASM backend.

@@ -40,7 +40,9 @@
   if column-stats.len() == 0 { return () }
 
   let max-bits = alphabet-config.max-bits
-  let max-observed-r = if stack-scale == "occupancy" { 0.0 } else {
+  let max-observed-r = if stack-scale == "occupancy" {
+    0.0
+  } else {
     column-stats.map(col => col.conservation).fold(0.0, calc.max)
   }
 
@@ -229,13 +231,19 @@
           "axis-tick-height must be positive.",
           positive: true,
         )
-      } else { axis-tick-height }
+      } else {
+        axis-tick-height
+      }
       let axis-label-gap = if coordinate-axis {
         _assert-length(axis-label-gap, "axis-label-gap must be non-negative.")
-      } else { axis-label-gap }
+      } else {
+        axis-label-gap
+      }
       let axis-logo-gap = if coordinate-axis {
         _assert-length(axis-logo-gap, "axis-logo-gap must be non-negative.")
-      } else { axis-logo-gap }
+      } else {
+        axis-logo-gap
+      }
       let n-cols = logo-data.len()
       if n-cols == 0 { return }
       let col-width = size.width / n-cols
@@ -266,7 +274,9 @@
       let first-pos = window.actual-start + 1
       let last-pos = window.actual-end
       let axis-left = if n-cols == 1 { 0pt } else { col-width / 2 }
-      let axis-width = if n-cols == 1 { size.width } else {
+      let axis-width = if n-cols == 1 {
+        size.width
+      } else {
         size.width - col-width
       }
       let axis-top = _resolve-logo-height(logo-data) + axis-logo-gap

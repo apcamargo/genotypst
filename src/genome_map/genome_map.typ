@@ -24,7 +24,9 @@
   min-head-length,
   gene-stroke,
 ) = {
-  let base-head = if head-length == auto { gene-height * 0.35 } else {
+  let base-head = if head-length == auto {
+    gene-height * 0.35
+  } else {
     head-length
   }
 
@@ -154,14 +156,18 @@
         "coordinate-axis-label-size must be positive.",
         positive: true,
       )
-    } else { coordinate-axis-label-size }
+    } else {
+      coordinate-axis-label-size
+    }
     let scale-label-size = if scale-bar {
       _assert-length(
         scale-label-size,
         "scale-label-size must be positive.",
         positive: true,
       )
-    } else { scale-label-size }
+    } else {
+      scale-label-size
+    }
     let prepared = _prepare-genome-map-layout(
       (
         genes: genes,

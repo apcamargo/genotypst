@@ -33,7 +33,9 @@
     rounded
   }
 
-  if unit == none { str(display-value) } else {
+  if unit == none {
+    str(display-value)
+  } else {
     str(display-value) + " " + unit
   }
 }
@@ -176,7 +178,9 @@
   let entries = ()
 
   for tick in ticks {
-    let x = if region-length <= 0 { axis-left + track-width / 2 } else {
+    let x = if region-length <= 0 {
+      axis-left + track-width / 2
+    } else {
       axis-left + track-width * ((tick - region-start) / region-length)
     }
     let label = _format-scale-label(tick, unit)

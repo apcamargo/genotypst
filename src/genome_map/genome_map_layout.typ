@@ -50,9 +50,13 @@
     let gene-start = calc.min(gene.start, gene.end)
     let gene-end = calc.max(gene.start, gene.end)
     let strand = gene.at("strand", default: none)
-    let normalized-strand = if strand == "+" { 1 } else if strand == "-" {
+    let normalized-strand = if strand == "+" {
+      1
+    } else if strand == "-" {
       -1
-    } else { strand }
+    } else {
+      strand
+    }
     assert(
       normalized-strand in (1, -1, none),
       message: "strand must be 1, -1, '+', '-', or none.",
@@ -242,7 +246,9 @@
   let scale-tick-height = _resolve-length(scale-tick-height)
   let gene-height = _resolve-length(gene-height)
   let min-head-length = _resolve-length(min-head-length)
-  let head-length = if head-length == auto { auto } else {
+  let head-length = if head-length == auto {
+    auto
+  } else {
     _resolve-length(head-length)
   }
   let coordinate-axis-label-gap = _default-axis-label-gap

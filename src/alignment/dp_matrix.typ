@@ -422,7 +422,9 @@
   cell-count,
 ) = {
   // Building the edge key is only worth it when there is a path to match.
-  let edge-stroke = if path-edge-set.len() == 0 { arrow-stroke } else {
+  let edge-stroke = if path-edge-set.len() == 0 {
+    arrow-stroke
+  } else {
     let edge-key = str(_edge-index(from-coord, to-coord, cols, cell-count))
     if edge-key in path-edge-set { path-arrow-stroke } else { arrow-stroke }
   }
@@ -610,7 +612,9 @@
   // `_validate-path` wants start-to-end order, but everything downstream
   // (`_edge-index`, the arrow directions) is keyed on end-to-start order, so
   // the validated coordinates are reversed back.
-  let parsed-path = if path == none { () } else {
+  let parsed-path = if path == none {
+    ()
+  } else {
     _validate-path(path.rev(), max-row, max-col).rev()
   }
 

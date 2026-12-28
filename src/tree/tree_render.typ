@@ -28,7 +28,9 @@
 
   let row-width = fitted-plan.tree-viewport-width
   let root-position = fitted-plan.root-position
-  let bar-left = if fitted-plan.orientation == "vertical" { 0pt } else {
+  let bar-left = if fitted-plan.orientation == "vertical" {
+    0pt
+  } else {
     root-position.x
   }
   let max-bar-width = if fitted-plan.orientation == "vertical" {

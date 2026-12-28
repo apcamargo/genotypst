@@ -101,7 +101,9 @@
 /// -> color, none
 #let _sample-color-gradient(score, min-val, max-val, color-gradient) = {
   if color-gradient == none { return none }
-  let ratio = if max-val == min-val { 0.5 } else {
+  let ratio = if max-val == min-val {
+    0.5
+  } else {
     (score - min-val) / (max-val - min-val)
   }
   color-gradient.sample(calc.clamp(ratio, 0.0, 1.0) * 100%)
@@ -115,11 +117,15 @@
 /// - score (int, float): The score to format.
 /// -> content
 #let _format-score(score) = {
-  if score == float.inf { sym.infinity } else if score == -float.inf {
+  if score == float.inf {
+    sym.infinity
+  } else if score == -float.inf {
     [#sym.minus#sym.infinity]
   } else if score < 0 {
     [#sym.minus#calc.abs(score)]
-  } else { [#score] }
+  } else {
+    [#score]
+  }
 }
 
 /// Prepares a resolved scoring-matrix view for one triangle mode.
@@ -152,7 +158,9 @@
     message: "triangle must be 'lower', 'upper', or 'full'.",
   )
 
-  let display-symbols = if symbols == none { scoring-matrix.alphabet } else {
+  let display-symbols = if symbols == none {
+    scoring-matrix.alphabet
+  } else {
     symbols
   }
 

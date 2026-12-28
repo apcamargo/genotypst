@@ -52,7 +52,9 @@
     ),
   ))
 
-  if bars.len() == 0 { [] } else {
+  if bars.len() == 0 {
+    []
+  } else {
     _fixed-width-grid((bars,), cell-width)
   }
 }
@@ -91,7 +93,9 @@
   } else {
     ""
   }
-  let consensus-len = if consensus-chars == none { 0 } else {
+  let consensus-len = if consensus-chars == none {
+    0
+  } else {
     consensus-chars.len()
   }
 
@@ -113,7 +117,9 @@
       )
     })
 
-  let seq-content = if seq-cells.len() == 0 { [] } else {
+  let seq-content = if seq-cells.len() == 0 {
+    []
+  } else {
     _fixed-width-grid(
       (seq-cells,),
       cell-metrics.width,

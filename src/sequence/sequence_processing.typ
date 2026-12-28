@@ -64,7 +64,9 @@
     derived.insert(
       residue,
       (
-        body-fill: if darken-body { base-color.darken(22.5%) } else {
+        body-fill: if darken-body {
+          base-color.darken(22.5%)
+        } else {
           base-color
         },
         cell-fill: base-color.lighten(73.5%),

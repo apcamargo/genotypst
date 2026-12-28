@@ -53,7 +53,9 @@
   let cells = ()
 
   for (row-index, row) in rows.enumerate() {
-    let row-height = if row-heights != none { row-heights.at(row-index) } else {
+    let row-height = if row-heights != none {
+      row-heights.at(row-index)
+    } else {
       none
     }
     for cell in row {

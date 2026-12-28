@@ -337,7 +337,9 @@
 
   // The mask is a function of the row layout: an unaligned lead, the aligned
   // stretch contributed by the path, then an unaligned tail.
-  let unaligned-mask = if not build-unaligned-mask { none } else {
+  let unaligned-mask = if not build-unaligned-mask {
+    none
+  } else {
     // Only reachable when `hide-unaligned` is false, so the lead is always the
     // unaligned prefix the path skipped over.
     let lead = first-coord.row + first-coord.col

@@ -214,7 +214,9 @@
         (
           body: body,
           size: size,
-          circle-fill: if colors == none { _light-gray } else {
+          circle-fill: if colors == none {
+            _light-gray
+          } else {
             colors.cell-fill
           },
         ),
@@ -341,7 +343,9 @@
       let end-rad = theta2.rad()
       let difference = calc.rem(end-rad - start-rad, calc.tau)
       if difference < 0 { difference += calc.tau }
-      let span-rad = if arc.clockwise { difference - calc.tau } else {
+      let span-rad = if arc.clockwise {
+        difference - calc.tau
+      } else {
         difference
       }
       backbone-primitives.push((kind: "arc", index: arcs.len()))
@@ -463,7 +467,9 @@
           },
           index,
           tick-length,
-          if position-tick-length == auto { archetypical-connector } else {
+          if position-tick-length == auto {
+            archetypical-connector
+          } else {
             none
           },
           size,
@@ -725,11 +731,15 @@
     )
   }
 
-  let canonical-model = if model == "viennarnafold" { "ViennaRnafold" } else {
+  let canonical-model = if model == "viennarnafold" {
+    "ViennaRnafold"
+  } else {
     "ContraFold"
   }
   let canonical-dangles = if dangles == "none" { "None" } else { "Both" }
-  let canonical-topology = if topology == "circular" { "Circular" } else {
+  let canonical-topology = if topology == "circular" {
+    "Circular"
+  } else {
     "Linear"
   }
 
@@ -862,7 +872,9 @@
       _render-width-is-valid(width),
       message: "width must be auto or a positive length, ratio, or relative width.",
     )
-    let height = if height == auto { auto } else {
+    let height = if height == auto {
+      auto
+    } else {
       _assert-length(
         height,
         "height must be auto or a positive length.",
@@ -887,7 +899,9 @@
       circle-padding,
       "circle-padding must be non-negative.",
     )
-    let position-tick-length = if position-tick-length == auto { auto } else {
+    let position-tick-length = if position-tick-length == auto {
+      auto
+    } else {
       _assert-length(
         position-tick-length,
         "position-tick-length must be auto or a non-negative length.",

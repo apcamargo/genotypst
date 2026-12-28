@@ -95,7 +95,9 @@
 ///   rescanning every residue when the caller already built one.
 /// -> str
 #let _guess-seq-alphabet(sequences, observed: none) = {
-  let sequences = if type(sequences) == dictionary { sequences.values() } else {
+  let sequences = if type(sequences) == dictionary {
+    sequences.values()
+  } else {
     sequences
   }
   let observed-keys = if observed == none {

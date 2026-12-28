@@ -421,7 +421,9 @@
     let label-id = node.at("label-id", default: none)
     node.insert(
       "label-body",
-      if label-id == none { node.label-text } else {
+      if label-id == none {
+        node.label-text
+      } else {
         assert(
           label-id in content-labels,
           message: "Internal tree label hydration failed.",
