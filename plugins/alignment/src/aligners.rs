@@ -52,7 +52,7 @@ impl GlobalAligner {
         })
     }
 
-    fn initialize_matrix(&self, n: usize, m: usize) -> DPMatrix {
+    pub(crate) fn initialize_matrix(&self, n: usize, m: usize) -> DPMatrix {
         let mut matrix = DPMatrix::new(n + 1, m + 1);
         matrix.set(0, 0, Cell::new(0));
 
@@ -240,7 +240,7 @@ impl LocalAligner {
         })
     }
 
-    fn initialize_matrix(&self, n: usize, m: usize) -> DPMatrix {
+    pub(crate) fn initialize_matrix(&self, n: usize, m: usize) -> DPMatrix {
         // In local alignment, first row and column are initialized to 0
         // (no arrows needed - they represent the option to start fresh)
         let mut matrix = DPMatrix::new(n + 1, m + 1);
@@ -297,8 +297,8 @@ mod local_tests {
         let result = aligner.align(b"ACGT", b"TGCA").unwrap();
 
         // All cells should have score >= 0
-        for cell in &result.matrix.cells {
-            assert!(cell.score >= 0, "Found negative score: {}", cell.score);
+        for &score in &result.matrix.scores {
+            assert!(score >= 0, "Found negative score: {score}");
         }
     }
 }

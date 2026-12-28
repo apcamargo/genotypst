@@ -1,5 +1,6 @@
 //! Core alignment data structures and DP helpers.
 
+use crate::fill_simd;
 use crate::scoring::{AlignmentError, ScoringConfig, SubstitutionScorer};
 
 /// Arrow directions stored as a 3-bit bitmask.
@@ -32,8 +33,8 @@ impl Arrows {
     }
 
     #[cfg(test)]
-    pub(crate) fn set_diagonal(&mut self) {
-        self.0 |= Self::DIAGONAL;
+    pub(crate) fn from_bits(bits: u8) -> Self {
+        Self(bits)
     }
 
     pub(crate) fn set_up(&mut self) {
@@ -65,21 +66,15 @@ impl Cell {
     }
 }
 
-impl Default for Cell {
-    fn default() -> Self {
-        Self {
-            score: i32::MIN,
-            arrows: Arrows::new(),
-        }
-    }
-}
-
 /// The dynamic programming matrix.
 #[derive(Debug, Clone)]
 pub(crate) struct DPMatrix {
     pub(crate) rows: usize,
     pub(crate) cols: usize,
-    pub(crate) cells: Vec<Cell>,
+    /// Row-major cell scores.
+    pub(crate) scores: Vec<i32>,
+    /// Row-major [`Arrows`] bitmasks.
+    pub(crate) arrow_bits: Vec<u8>,
 }
 
 impl DPMatrix {
@@ -87,16 +82,20 @@ impl DPMatrix {
         Self {
             rows,
             cols,
-            cells: vec![Cell::default(); rows * cols],
+            scores: vec![i32::MIN; rows * cols],
+            arrow_bits: vec![0; rows * cols],
         }
     }
 
-    pub(crate) fn get(&self, i: usize, j: usize) -> &Cell {
-        &self.cells[i * self.cols + j]
+    pub(crate) fn get(&self, i: usize, j: usize) -> Cell {
+        let index = i * self.cols + j;
+        Cell::with_arrows(self.scores[index], Arrows(self.arrow_bits[index]))
     }
 
     pub(crate) fn set(&mut self, i: usize, j: usize, cell: Cell) {
-        self.cells[i * self.cols + j] = cell;
+        let index = i * self.cols + j;
+        self.scores[index] = cell.score;
+        self.arrow_bits[index] = cell.arrows.bits();
     }
 }
 
@@ -135,7 +134,7 @@ pub(crate) struct AlignmentResult {
     pub(crate) final_score: i32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FillResult {
     pub max_score: i32,
     pub max_positions: Vec<(usize, usize)>,
@@ -164,6 +163,20 @@ fn compute_cell_score(diag_score: i32, up_score: i32, left_score: i32, local: bo
 }
 
 pub(crate) fn fill_matrix_linear(
+    matrix: &mut DPMatrix,
+    seq1: &[u8],
+    seq2: &[u8],
+    scoring: &ScoringConfig,
+    local: bool,
+) -> Result<FillResult, AlignmentError> {
+    if let Some(result) = fill_simd::fill_matrix(matrix, seq1, seq2, scoring, local) {
+        return Ok(result);
+    }
+    fill_matrix_scalar(matrix, seq1, seq2, scoring, local)
+}
+
+/// Fills any matrix, including those whose scores do not fit SIMD lanes.
+pub(crate) fn fill_matrix_scalar(
     matrix: &mut DPMatrix,
     seq1: &[u8],
     seq2: &[u8],
@@ -217,9 +230,10 @@ fn fill_matrix_linear_simple(
     for i in 1..=n {
         let row_offset = i * cols;
         let prev_row_offset = (i - 1) * cols;
-        let (prior_rows, current_and_after) = matrix.cells.split_at_mut(row_offset);
+        let (prior_rows, current_and_after) = matrix.scores.split_at_mut(row_offset);
         let prev_row = &prior_rows[prev_row_offset..row_offset];
         let row = &mut current_and_after[..cols];
+        let arrow_row = &mut matrix.arrow_bits[row_offset..row_offset + cols];
         let seq1_char = seq1[i - 1].to_ascii_uppercase();
 
         for j in 1..=m {
@@ -229,12 +243,13 @@ fn fill_matrix_linear_simple(
             } else {
                 mismatch_score
             };
-            let diag_score = prev_row[j - 1].score.saturating_add(substitution);
-            let up_score = prev_row[j].score.saturating_add(gap);
-            let left_score = row[j - 1].score.saturating_add(gap);
+            let diag_score = prev_row[j - 1].saturating_add(substitution);
+            let up_score = prev_row[j].saturating_add(gap);
+            let left_score = row[j - 1].saturating_add(gap);
 
             let (cell_score, arrows) = compute_cell_score(diag_score, up_score, left_score, local);
-            row[j] = Cell::with_arrows(cell_score, Arrows(arrows));
+            row[j] = cell_score;
+            arrow_row[j] = arrows;
 
             if local {
                 if cell_score > max_score {
@@ -257,7 +272,7 @@ fn fill_matrix_linear_simple(
         }
     } else {
         FillResult {
-            max_score: matrix.cells[n * cols + m].score,
+            max_score: matrix.scores[n * cols + m],
             max_positions: Vec::new(),
         }
     }
@@ -285,19 +300,21 @@ fn fill_matrix_linear_matrix(
     for i in 1..=n {
         let row_offset = i * cols;
         let prev_row_offset = (i - 1) * cols;
-        let (prior_rows, current_and_after) = matrix.cells.split_at_mut(row_offset);
+        let (prior_rows, current_and_after) = matrix.scores.split_at_mut(row_offset);
         let prev_row = &prior_rows[prev_row_offset..row_offset];
         let row = &mut current_and_after[..cols];
+        let arrow_row = &mut matrix.arrow_bits[row_offset..row_offset + cols];
         let seq1_index = seq1_indices[i - 1] * score_dimension;
 
         for j in 1..=m {
             let substitution = score_table[seq1_index + seq2_indices[j - 1]];
-            let diag_score = prev_row[j - 1].score.saturating_add(substitution);
-            let up_score = prev_row[j].score.saturating_add(gap);
-            let left_score = row[j - 1].score.saturating_add(gap);
+            let diag_score = prev_row[j - 1].saturating_add(substitution);
+            let up_score = prev_row[j].saturating_add(gap);
+            let left_score = row[j - 1].saturating_add(gap);
 
             let (cell_score, arrows) = compute_cell_score(diag_score, up_score, left_score, local);
-            row[j] = Cell::with_arrows(cell_score, Arrows(arrows));
+            row[j] = cell_score;
+            arrow_row[j] = arrows;
 
             if local {
                 if cell_score > max_score {
@@ -320,7 +337,7 @@ fn fill_matrix_linear_matrix(
         }
     } else {
         FillResult {
-            max_score: matrix.cells[n * cols + m].score,
+            max_score: matrix.scores[n * cols + m],
             max_positions: Vec::new(),
         }
     })
@@ -412,7 +429,7 @@ fn traceback_recursive(
     current_path.push(i, j);
 
     let cell = ctx.matrix.get(i, j);
-    if (ctx.stop_condition)(i, j, cell) || (ctx.stop_on_no_arrows && cell.arrows.bits() == 0) {
+    if (ctx.stop_condition)(i, j, &cell) || (ctx.stop_on_no_arrows && cell.arrows.bits() == 0) {
         let pair = AlignedPair {
             seq1_aligned: reversed_utf8_string(current_aln1),
             seq2_aligned: reversed_utf8_string(current_aln2),

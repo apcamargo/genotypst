@@ -1,7 +1,12 @@
 //! seq-align: Pairwise sequence alignment WASM plugin
 
+// Without this flag, `fearless_simd` silently falls back to scalar code.
+#[cfg(all(target_arch = "wasm32", not(target_feature = "simd128")))]
+compile_error!("build from the plugin directory so that `.cargo/config.toml` enables `simd128`");
+
 mod aligners;
 mod alignment;
+mod fill_simd;
 mod matrices;
 mod output;
 mod scoring;
