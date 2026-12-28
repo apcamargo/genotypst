@@ -1,7 +1,11 @@
-use crate::prediction::{DangleModel, sequence::Base};
+use crate::prediction::{
+    DangleModel,
+    dense::{DenseRows, LengthTerms, MAX_LEFT_PADDING, StemTerms},
+    sequence::Base,
+};
 
 use super::{
-    ScoringModel,
+    Score, ScoringModel, interior_origin,
     params::vienna::{
         BULGE37, DANGLE3_37, DANGLE5_37, HAIRPIN37, HEXALOOP37, INT11_37, INT21_37, INT22_37,
         INTERNAL_LOOP37, LXC37, MAX_NINIO, MISMATCH_EXT37, MISMATCH_H37, MISMATCH_I37,
@@ -17,6 +21,42 @@ const TETRA_LOOPS: [&[u8]; 16] = [
     b"CUAAGG", b"CUACGG", b"CUCAGG", b"CUCCGG", b"CUGCGG", b"CUUAGG", b"CUUCGG", b"CUUUGG",
 ];
 const HEXA_LOOPS: [&[u8]; 4] = [b"ACAGUACU", b"ACAGUGAU", b"ACAGUGCU", b"ACAGUGUU"];
+
+/// Length and asymmetry scores by right padding, laid out for `DenseRows`.
+static LENGTH_TERMS: [LengthTerms<i32>; MAX_LOOP + 1] = {
+    let mut terms = [LengthTerms::FORBIDDEN; MAX_LOOP + 1];
+    let mut right = 0;
+    while right <= MAX_LOOP {
+        let mut left = 0;
+        while left <= MAX_LEFT_PADDING && left + right <= MAX_LOOP {
+            let energy = if left == 0 || right == 0 {
+                BULGE37[left + right]
+            } else {
+                let asymmetry = left.abs_diff(right) as i32 * NINIO37;
+                INTERNAL_LOOP37[left + right]
+                    + if asymmetry < MAX_NINIO {
+                        asymmetry
+                    } else {
+                        MAX_NINIO
+                    }
+            };
+            terms[right].set(left, -energy);
+            left += 1;
+        }
+        right += 1;
+    }
+    terms
+};
+
+/// Scores of the outer pair in each class of loop with a length-based energy.
+pub(crate) struct InteriorTerms {
+    /// Loops with at least two unpaired bases per side, except 2x2 and 2x3.
+    interior: StemTerms<i32>,
+    /// Loops with one unpaired base on one side and at least three on the other.
+    one_sided: StemTerms<i32>,
+    /// Bulges of at least two bases.
+    bulge: StemTerms<i32>,
+}
 
 pub(crate) struct ViennaModel {
     dangles: DangleModel,
@@ -34,6 +74,11 @@ impl ViennaModel {
             (4, 1) => 6,
             _ => 0,
         }
+    }
+
+    /// Returns the score of a helix end that a long bulge leaves unstacked.
+    fn terminal_score(pair_type: usize) -> i32 {
+        if pair_type > 2 { -TERMINAL_AU37 } else { 0 }
     }
 
     fn table3(table: &[i32], a: usize, b: u8, c: u8) -> i32 {
@@ -306,6 +351,8 @@ impl ScoringModel for ViennaModel {
 
     type Score = i64;
 
+    type InteriorTerms = InteriorTerms;
+
     fn new(sequence: &[Base], dangles: DangleModel) -> Self {
         let sequence = sequence
             .iter()
@@ -371,6 +418,83 @@ impl ScoringModel for ViennaModel {
 
     fn external_unpaired(&self, _count: usize) -> i64 {
         0
+    }
+
+    fn interior_terms(bases: &[Base], nucs: &[u8]) -> InteriorTerms {
+        let mismatch = |table: &[i32], left: usize, right: usize| {
+            let pair_type = Self::pair_type(nucs[left], nucs[right]);
+            -Self::table3(table, pair_type, nucs[left + 1], nucs[right - 1])
+        };
+        InteriorTerms {
+            interior: StemTerms::new(bases, |left, right| mismatch(&MISMATCH_I37, left, right)),
+            one_sided: StemTerms::new(bases, |left, right| mismatch(&MISMATCH1N_I37, left, right)),
+            bulge: StemTerms::new(bases, |left, right| {
+                Self::terminal_score(Self::pair_type(nucs[left], nucs[right]))
+            }),
+        }
+    }
+
+    fn relax_interior(
+        &self,
+        terms: &InteriorTerms,
+        rows: &mut DenseRows<i32>,
+        i: usize,
+        j: usize,
+        score: i64,
+        nucs: &[u8],
+    ) {
+        let score = score.to_lane();
+        // Scores with the terms of the enclosed pair already added.
+        let inner_type = Self::pair_type(nucs[j], nucs[i]);
+        let mismatch =
+            |table: &[i32]| score - Self::table3(table, inner_type, nucs[j + 1], nucs[i - 1]);
+        let interior = mismatch(&MISMATCH_I37);
+        let one_sided = mismatch(&MISMATCH1N_I37);
+        let bulge = score + Self::terminal_score(inner_type);
+
+        for (right_padding, lengths) in LENGTH_TERMS.iter().enumerate() {
+            let right = j + 1 + right_padding;
+            if right >= nucs.len() {
+                break;
+            }
+            let origin = interior_origin(i, right_padding);
+
+            // Left paddings below `first` belong to other loop classes.
+            let (stems, base, first) = match right_padding {
+                0 => (&terms.bulge, bulge, 2),
+                1 => (&terms.one_sided, one_sided, 3),
+                2 => (&terms.interior, interior, 4),
+                3 => (&terms.interior, interior, 3),
+                _ => (&terms.interior, interior, 2),
+            };
+            for left_padding in 0..first.min(i).min(MAX_LOOP + 1 - right_padding) {
+                let left = i - 1 - left_padding;
+                let Some(bulge_term) = terms.bulge.get(left, right) else {
+                    continue;
+                };
+                let candidate = match (left_padding, right_padding) {
+                    (0, 2..) => bulge + bulge_term + lengths.get(0),
+                    (1, 3..) => {
+                        let Some(term) = terms.one_sided.get(left, right) else {
+                            continue;
+                        };
+                        one_sided + term + lengths.get(1)
+                    }
+                    _ => score - Self::single_energy(left, right, i, j, nucs),
+                };
+                rows.raise(right, left, candidate, origin);
+            }
+
+            rows.raise_run(
+                right,
+                i,
+                first..(MAX_LEFT_PADDING + 1).min(MAX_LOOP + 1 - right_padding),
+                base,
+                (stems.row(right), 0),
+                (lengths, 0),
+                origin,
+            );
+        }
     }
 }
 

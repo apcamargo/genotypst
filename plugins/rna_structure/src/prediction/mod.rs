@@ -1,5 +1,6 @@
 mod config;
 mod constraints;
+mod dense;
 mod engine;
 mod error;
 mod model;
@@ -608,6 +609,63 @@ mod tests {
             paired_predictions > 100,
             "only {paired_predictions} predictions contained a pair"
         );
+    }
+
+    #[test]
+    fn dense_relaxation_matches_the_constrained_fill() {
+        // Constraints select the scalar fill, and `?` leaves every base free, so
+        // both fills must agree exactly, including on ties and rounding.
+        let base = FoldOptions::default();
+        let vienna = FoldOptions {
+            model: Model::ViennaRnafold,
+            ..base
+        };
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from(state >> 33).expect("a 31-bit value fits in usize")
+        };
+        for round in 0..36 {
+            // Start from the shortest sequences, then exceed several rows, blocks,
+            // and the point where cube pruning begins.
+            let length = if round < 30 {
+                round + 1
+            } else {
+                40 + next() % 80
+            };
+            let alphabet = [b"ACGU".as_slice(), b"GGCCAU", b"ACGUN"][round % 3];
+            let sequence: Vec<u8> = (0..length)
+                .map(|_| alphabet[next() % alphabet.len()])
+                .collect();
+            let free = vec![b'?'; length];
+            for model in [base, vienna] {
+                for beam_size in [0, 5, 25] {
+                    for allow_sharp_turns in [false, true] {
+                        let options = FoldOptions {
+                            beam_size,
+                            allow_sharp_turns,
+                            ..model
+                        };
+                        assert_eq!(
+                            fold(&sequence, None, &options),
+                            fold(&sequence, Some(&free), &options),
+                            "{options:?} {}",
+                            String::from_utf8_lossy(&sequence)
+                        );
+                    }
+                }
+            }
+            let circular = FoldOptions {
+                topology: SequenceTopology::Circular,
+                ..vienna
+            };
+            assert_eq!(
+                fold(&sequence, None, &circular),
+                fold(&sequence, Some(&free), &circular)
+            );
+        }
     }
 
     #[test]

@@ -1,5 +1,9 @@
 //! Typst backend for drawing and predicting RNA secondary structures.
 
+// Without this flag, `fearless_simd` silently falls back to scalar code.
+#[cfg(all(target_arch = "wasm32", not(target_feature = "simd128")))]
+compile_error!("build from the plugin directory so that `.cargo/config.toml` enables `simd128`");
+
 mod alphabet;
 mod drawing;
 mod prediction;

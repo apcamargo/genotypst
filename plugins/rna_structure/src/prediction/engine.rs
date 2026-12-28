@@ -5,7 +5,8 @@ use rustc_hash::FxHashMap;
 use crate::prediction::{
     FoldError, FoldOptions, MIN_PAIR_SPAN,
     constraints::Constraints,
-    model::{Score, ScoringModel},
+    dense::{DenseRows, INTERIOR_ROWS, Lane, LengthTerms, MAX_LEFT_PADDING, MAX_LENGTH},
+    model::{Score, ScoringModel, unpack_interior_origin},
     sequence::Base,
 };
 
@@ -342,6 +343,97 @@ fn can_pair(bases: &[Base], constraints: Option<&Constraints>, left: usize, righ
         && constraints.is_none_or(|value| value.can_pair(left, right))
 }
 
+type LaneOf<M> = <<M as ScoringModel>::Score as Score>::Lane;
+
+/// Dense stand-ins for the beams that unconstrained outward extensions update.
+struct DenseCharts<M: ScoringModel> {
+    interior_terms: M::InteriorTerms,
+    /// Paired states reached across interior loops, by right end.
+    paired: DenseRows<LaneOf<M>>,
+    /// Multiloop states opened from the M2 states of the current step.
+    multi: DenseRows<LaneOf<M>>,
+    /// Scores of the unpaired bases left of an M2 state.
+    multi_left: LengthTerms<LaneOf<M>>,
+    /// Scores of the unpaired bases between the current step and the next
+    /// partner of each left end, in the layout of a `StemTerms` row.
+    multi_right: Vec<LaneOf<M>>,
+}
+
+impl<M: ScoringModel> DenseCharts<M> {
+    fn new(model: &M, bases: &[Base], nucs: &[u8]) -> Self {
+        let mut multi_left = LengthTerms::FORBIDDEN;
+        for padding in 0..=MAX_LEFT_PADDING {
+            multi_left.set(padding, model.multi_unpaired(padding).to_lane());
+        }
+        let multi = DenseRows::new(bases.len(), 1);
+        Self {
+            interior_terms: M::interior_terms(bases, nucs),
+            paired: DenseRows::new(bases.len(), INTERIOR_ROWS),
+            multi_left,
+            multi_right: multi.forbidden_terms(),
+            multi,
+        }
+    }
+
+    /// Moves the finished interior-loop candidates of `j` into its beam.
+    fn drain_paired(&mut self, j: usize, beam: &mut Beam<M::Score>) {
+        let oldest = (j + 1).saturating_sub(INTERIOR_ROWS);
+        self.paired.drain(j, oldest, |left, score, origin| {
+            let (i, right_padding) = unpack_interior_origin(origin);
+            let transition = if i - left == 1 && right_padding == 0 {
+                Transition::Helix
+            } else {
+                Transition::Single {
+                    left: i - left,
+                    right: right_padding + 1,
+                }
+            };
+            beam.insert(left, State::new(M::Score::from_lane(score), transition));
+        });
+    }
+
+    fn relax_paired(&mut self, model: &M, i: usize, j: usize, score: M::Score, nucs: &[u8]) {
+        self.paired.touch(i, j, |_| {});
+        model.relax_interior(&self.interior_terms, &mut self.paired, i, j, score, nucs);
+    }
+
+    /// Opens a multiloop around the M2 state `(i, j)` for every left end.
+    ///
+    /// `right_end` returns the next partner of a left end after `j`.
+    fn relax_multi(
+        &mut self,
+        model: &M,
+        i: usize,
+        j: usize,
+        score: M::Score,
+        right_end: impl Fn(usize) -> Option<usize>,
+    ) {
+        let Self {
+            multi,
+            multi_left,
+            multi_right,
+            ..
+        } = self;
+        multi.touch(i, j, |lefts| {
+            for left in lefts {
+                multi_right[DenseRows::<LaneOf<M>>::term_index(left)] = right_end(left)
+                    .map_or(LaneOf::<M>::FORBIDDEN, |right| {
+                        model.multi_unpaired(right - j - 1).to_lane()
+                    });
+            }
+        });
+        multi.raise_run(
+            0,
+            i,
+            0..MAX_LEFT_PADDING + 1,
+            score.to_lane(),
+            (multi_right, LaneOf::<M>::NO_OFFSET),
+            (multi_left, LaneOf::<M>::NO_OFFSET),
+            i,
+        );
+    }
+}
+
 pub(crate) struct Filled<M: ScoringModel> {
     model: M,
     nucs: Vec<u8>,
@@ -369,7 +461,15 @@ pub(crate) fn fill_charts<M: ScoringModel>(
         charts.complete[1] = State::new(model.external_unpaired(2), Transition::CompleteUnpaired);
     }
 
+    // Constraints cut the extensions short in ways the dense rows do not model.
+    let mut dense = (constraints.is_none() && length <= MAX_LENGTH)
+        .then(|| DenseCharts::new(&model, bases, &nucs));
+
     for j in 0..length {
+        if let Some(dense) = &mut dense {
+            dense.drain_paired(j, &mut charts.paired[j]);
+        }
+
         prune(
             &mut charts.hairpin[j],
             &charts.complete,
@@ -524,6 +624,10 @@ pub(crate) fn fill_charts<M: ScoringModel>(
             }
 
             if i > 0 && j + 1 < length {
+                if let Some(dense) = &mut dense {
+                    dense.relax_paired(&model, i, j, state.score, &nucs);
+                    continue;
+                }
                 let first_p = i.saturating_sub(MAX_SINGLE_LOOP);
                 for p in (first_p..i).rev() {
                     if constraints.is_some_and(|value| p + 1 < i && !value.can_unpair(p + 1)) {
@@ -643,6 +747,14 @@ pub(crate) fn fill_charts<M: ScoringModel>(
         expansion_entries(&charts.m2[j], &mut expansion_scratch);
         for (i, state) in expansion_scratch.iter().copied() {
             update_beam(&mut charts.m[j], i, state.score, Transition::MFromM2);
+            if let Some(dense) = &mut dense {
+                if i > 0 {
+                    dense.relax_multi(&model, i, j, state.score, |left| {
+                        bases.get(left).and_then(|&base| next_pair(&next, base, j))
+                    });
+                }
+                continue;
+            }
             let first_p = i.saturating_sub(MAX_SINGLE_LOOP);
             for p in (first_p..i).rev() {
                 if constraints.is_some_and(|value| p + 1 < i && !value.can_unpair(p + 1)) {
@@ -680,6 +792,22 @@ pub(crate) fn fill_charts<M: ScoringModel>(
                     },
                 );
             }
+        }
+
+        if let Some(dense) = &mut dense {
+            dense.multi.drain(0, j, |left, score, i| {
+                if let Some(right) = next_pair(&next, bases[left], j) {
+                    update_beam(
+                        &mut charts.multi[right],
+                        left,
+                        M::Score::from_lane(score),
+                        Transition::Multi {
+                            left: i - left,
+                            right: right - j,
+                        },
+                    );
+                }
+            });
         }
 
         let threshold = prune(

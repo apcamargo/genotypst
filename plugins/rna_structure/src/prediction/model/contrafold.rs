@@ -1,7 +1,11 @@
-use crate::prediction::{DangleModel, sequence::Base};
+use crate::prediction::{
+    DangleModel,
+    dense::{DenseRows, LengthTerms, MAX_LEFT_PADDING, StemTerms},
+    sequence::Base,
+};
 
 use super::{
-    ScoringModel,
+    ScoringModel, interior_origin,
     params::contrafold::{
         BASE_PAIR, BULGE_0X1_NUCLEOTIDES, BULGE_LENGTH, DANGLE_LEFT, DANGLE_RIGHT, EXTERNAL_PAIRED,
         EXTERNAL_UNPAIRED, HAIRPIN_LENGTH, HELIX_CLOSING, HELIX_STACKING, INTERNAL_1X1_NUCLEOTIDES,
@@ -66,6 +70,21 @@ const fn build_single_cache() -> [[f64; MAX_LOOP + 1]; MAX_LOOP + 1] {
 
 const SINGLE_CACHE: [[f64; MAX_LOOP + 1]; MAX_LOOP + 1] = build_single_cache();
 
+/// `SINGLE_CACHE` by right padding, laid out for `DenseRows`.
+static LENGTH_TERMS: [LengthTerms<f64>; MAX_LOOP + 1] = {
+    let mut terms = [LengthTerms::FORBIDDEN; MAX_LOOP + 1];
+    let mut right = 0;
+    while right <= MAX_LOOP {
+        let mut left = 0;
+        while left <= MAX_LEFT_PADDING && left + right <= MAX_LOOP {
+            terms[right].set(left, SINGLE_CACHE[left][right]);
+            left += 1;
+        }
+        right += 1;
+    }
+    terms
+};
+
 pub(crate) struct ContraFoldModel;
 
 impl ContraFoldModel {
@@ -115,6 +134,8 @@ impl ScoringModel for ContraFoldModel {
     const MIN_HAIRPIN_UNPAIRED: usize = 0;
 
     type Score = f64;
+
+    type InteriorTerms = StemTerms<f64>;
 
     fn new(_sequence: &[Base], _dangles: DangleModel) -> Self {
         Self
@@ -167,6 +188,56 @@ impl ScoringModel for ContraFoldModel {
     #[allow(clippy::cast_precision_loss)]
     fn external_unpaired(&self, count: usize) -> f64 {
         count as f64 * EXTERNAL_UNPAIRED
+    }
+
+    fn interior_terms(bases: &[Base], nucs: &[u8]) -> StemTerms<f64> {
+        StemTerms::new(bases, |left, right| Self::junction_b(left, right, nucs))
+    }
+
+    fn relax_interior(
+        &self,
+        terms: &StemTerms<f64>,
+        rows: &mut DenseRows<f64>,
+        i: usize,
+        j: usize,
+        score: f64,
+        nucs: &[u8],
+    ) {
+        let junction = Self::junction_b(j, i, nucs);
+        let pair = Self::pair(nucs[i], nucs[j]);
+
+        for (right_padding, lengths) in LENGTH_TERMS.iter().enumerate() {
+            let right = j + 1 + right_padding;
+            if right >= nucs.len() {
+                break;
+            }
+            let origin = interior_origin(i, right_padding);
+
+            // Stacks and loops with at most one unpaired base per side have
+            // sequence-dependent terms of their own.
+            let special = if right_padding <= 1 { 2 } else { 0 };
+            for left_padding in 0..special.min(i) {
+                let left = i - 1 - left_padding;
+                if terms.get(left, right).is_some() {
+                    let loop_score = if left_padding + right_padding == 0 {
+                        self.helix(left, right, i, j, nucs)
+                    } else {
+                        self.single(left, right, i, j, nucs)
+                    };
+                    rows.raise(right, left, score + loop_score, origin);
+                }
+            }
+
+            rows.raise_run(
+                right,
+                i,
+                special..(MAX_LEFT_PADDING + 1).min(MAX_LOOP + 1 - right_padding),
+                score,
+                (terms.row(right), junction),
+                (lengths, pair),
+                origin,
+            );
+        }
     }
 }
 
