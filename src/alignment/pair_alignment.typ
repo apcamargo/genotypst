@@ -158,7 +158,7 @@
 ///
 /// Available scoring matrices: BLOSUM30, BLOSUM40, BLOSUM45, BLOSUM50,
 /// BLOSUM62, BLOSUM70, BLOSUM80, BLOSUM90, BLOSUM100, PAM1, PAM10, PAM40,
-/// PAM80, PAM120, PAM160, PAM250, EDNAFULL. Matrix names are case-insensitive.
+/// PAM80, PAM120, PAM160, PAM180, PAM250, MIQS, EDNAFULL. Matrix names are case-insensitive.
 ///
 /// - seq-1 (str): First sequence to align.
 /// - seq-2 (str): Second sequence to align.

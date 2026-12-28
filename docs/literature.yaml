@@ -78,6 +78,23 @@ henikoff_amino_1992:
     title: Proceedings of the National Academy of Sciences
     issue: 22
     volume: 89
+yamada_revisiting_2014:
+  type: article
+  title: Revisiting amino acid substitution matrices for identifying distantly related proteins
+  author:
+    - Yamada, Kazunori
+    - Tomii, Kentaro
+  date: 2014
+  page-range: 317-325
+  url: https://academic.oup.com/bioinformatics/article/30/3/317/229250
+  serial-number:
+    doi: 10.1093/bioinformatics/btt694
+    issn: 1367-4803, 1367-4811
+  parent:
+    type: periodical
+    title: Bioinformatics
+    issue: 3
+    volume: 30
 smith_identification_1981:
   type: article
   title: Identification of common molecular subsequences

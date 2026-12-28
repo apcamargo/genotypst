@@ -180,6 +180,19 @@ mod tests {
     }
 
     #[test]
+    fn test_miqs_scoring() {
+        let matrix = BuiltinMatrix::from_name("MIQS").unwrap();
+        // A-A: 3, W-W: 15, C-C: 12, A-W: -4, N-F: -3, P-K: 0
+        assert_eq!(matrix_score(matrix, b'A', b'A').unwrap(), 3);
+        assert_eq!(matrix_score(matrix, b'a', b'A').unwrap(), 3);
+        assert_eq!(matrix_score(matrix, b'W', b'W').unwrap(), 15);
+        assert_eq!(matrix_score(matrix, b'C', b'C').unwrap(), 12);
+        assert_eq!(matrix_score(matrix, b'A', b'W').unwrap(), -4);
+        assert_eq!(matrix_score(matrix, b'N', b'F').unwrap(), -3);
+        assert_eq!(matrix_score(matrix, b'P', b'K').unwrap(), 0);
+    }
+
+    #[test]
     fn test_invalid_character_error() {
         let scorer = SubstitutionScorer::Matrix(BuiltinMatrix::Ednafull);
         let SubstitutionScorer::Matrix(matrix) = &scorer else {
