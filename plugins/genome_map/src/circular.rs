@@ -310,7 +310,7 @@ impl<'a> Layout<'a> {
         let largest = width / 2.0;
         if self.frame(smallest).outer_extent > largest + WIDTH_TOLERANCE_PT {
             return Err(
-                "width is too small for the rings. Increase width, or reduce gene-height."
+                "width is too small for the rings. Increase width, or reduce feature-height."
                     .to_string(),
             );
         }
