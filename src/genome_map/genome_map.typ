@@ -1,3 +1,6 @@
+#import "../common/axis_scale.typ": (
+  _default-axis-label-gap, _default-scale-label-gap,
+)
 #import "../common/colors.typ": _light-gray
 #import "../common/strokes.typ": _default-axis-stroke, _default-outline-stroke
 #import "./genome_map_circular.typ": _render-circular-map
@@ -35,23 +38,27 @@
 /// - gene-stroke (stroke, none): Stroke for gene outlines. `none` hides them (default: 0.75pt black, mitered).
 /// - backbone-stroke (stroke, auto, none): Stroke for the line that represents the molecule. `auto` uses `gene-stroke`, and `none` hides it (default: auto).
 /// - label-stroke (stroke, none): Stroke for label leader lines and underlines. `none` hides them (default: 0.75pt black, butt caps).
-/// - axis-stroke (stroke, none): Stroke for the coordinate-axis and scale-bar lines and ticks. `none` hides them (default: 0.75pt black, butt caps). Tick labels always inherit the ambient text color.
+/// - axis-stroke (stroke, none): Stroke for the coordinate axis and its ticks. `none` hides them (default: 0.75pt black, butt caps). Tick labels always inherit the ambient text color.
 /// - label-size (length): Label font size (default: 0.85em).
 /// - label-horizontal-gap (length): Horizontal spacing between labels (default: 0.8pt).
 /// - label-vertical-gap (length): Vertical gap between label levels. Leaders can disappear between levels when it is less than about half the label size (default: 0.8em).
 /// - label-line-distance (length): Extra horizontal spacing kept between label leaders and nearby labels (default: 0.7pt).
 /// - label-leader-offset (length): Vertical gap between genes and their label leaders (default: 4.5pt).
 /// - label-track-gap (length): Gap between the labels and the tracks (default: 4.5pt).
-/// - scale-bar (bool): Whether to draw a scale bar (default: false).
+/// - show-scale-bar (bool): Whether to draw a scale bar (default: false).
 /// - scale-length (auto, int, float): Requested scale-bar length. Positive when specified (default: auto).
-/// - min-auto-bar-width (length): Minimum auto-selected scale-bar width when space allows (default: 2.5em).
+/// - scale-min-auto-width (length): Minimum auto-selected scale-bar width when space allows (default: 2.5em).
 /// - unit (str, none): Optional unit suffix for the scale bar and coordinate axis (default: none).
-/// - coordinate-axis (bool): Whether to draw the coordinate axis (default: false).
-/// - coordinate-axis-track-gap (length): Gap between the tracks, including labels below them, and the coordinate axis (default: 6pt).
-/// - coordinate-axis-label-size (length): Coordinate-axis tick-label size (default: 0.85em).
-/// - scale-bar-gap (length): Vertical gap above the scale bar (default: 6pt).
-/// - scale-tick-height (length): Tick height for the scale bar and coordinate axis (default: 5pt).
+/// - show-coordinate-axis (bool): Whether to draw the coordinate axis (default: false).
+/// - axis-gap (length): Gap between the tracks, including labels below them, and the coordinate axis (default: 6pt).
+/// - axis-tick-length (length): Coordinate-axis tick length (default: 5pt).
+/// - axis-label-size (length): Coordinate-axis tick-label size (default: 0.85em).
+/// - axis-label-gap (length): Gap between the axis ticks and their labels (default: 2.5pt).
+/// - scale-stroke (stroke, none): Stroke for the scale bar and its ticks. `none` hides them (default: 0.75pt black, butt caps).
+/// - scale-gap (length): Vertical gap above the scale bar (default: 6pt).
+/// - scale-tick-length (length): Scale-bar tick length (default: 5pt).
 /// - scale-label-size (length): Scale-bar label size (default: 0.85em).
+/// - scale-label-gap (length): Gap between the scale-bar ticks and its label (default: 1.5pt).
 /// -> content
 #let render-linear-genome-map(
   genes,
@@ -78,16 +85,20 @@
   label-line-distance: 0.7pt,
   label-leader-offset: 4.5pt,
   label-track-gap: 4.5pt,
-  scale-bar: false,
+  show-scale-bar: false,
   scale-length: auto,
-  min-auto-bar-width: 2.5em,
+  scale-min-auto-width: 2.5em,
   unit: none,
-  coordinate-axis: false,
-  coordinate-axis-track-gap: 6pt,
-  coordinate-axis-label-size: 0.85em,
-  scale-bar-gap: 6pt,
-  scale-tick-height: 5pt,
+  show-coordinate-axis: false,
+  axis-gap: 6pt,
+  axis-tick-length: 5pt,
+  axis-label-size: 0.85em,
+  axis-label-gap: _default-axis-label-gap,
+  scale-stroke: _default-axis-stroke,
+  scale-gap: 6pt,
+  scale-tick-length: 5pt,
   scale-label-size: 0.85em,
+  scale-label-gap: _default-scale-label-gap,
 ) = _render-linear-map((
   genes: genes,
   width: width,
@@ -113,16 +124,20 @@
   label-line-distance: label-line-distance,
   label-leader-offset: label-leader-offset,
   label-track-gap: label-track-gap,
-  scale-bar: scale-bar,
+  show-scale-bar: show-scale-bar,
   scale-length: scale-length,
-  min-auto-bar-width: min-auto-bar-width,
+  scale-min-auto-width: scale-min-auto-width,
   unit: unit,
-  coordinate-axis: coordinate-axis,
-  coordinate-axis-track-gap: coordinate-axis-track-gap,
-  coordinate-axis-label-size: coordinate-axis-label-size,
-  scale-bar-gap: scale-bar-gap,
-  scale-tick-height: scale-tick-height,
+  show-coordinate-axis: show-coordinate-axis,
+  axis-gap: axis-gap,
+  axis-tick-length: axis-tick-length,
+  axis-label-size: axis-label-size,
+  axis-label-gap: axis-label-gap,
+  scale-stroke: scale-stroke,
+  scale-gap: scale-gap,
+  scale-tick-length: scale-tick-length,
   scale-label-size: scale-label-size,
+  scale-label-gap: scale-label-gap,
 ))
 
 /// Renders a circular genome map of a complete molecule, such as a plasmid or an
@@ -157,24 +172,28 @@
 /// - gene-stroke (stroke, none): Stroke for gene outlines. `none` hides them (default: 0.75pt black, mitered).
 /// - backbone-stroke (stroke, auto, none): Stroke for the circle that represents the molecule. `auto` uses `gene-stroke`, and `none` hides it (default: auto).
 /// - label-stroke (stroke, none): Stroke for label leader lines. `none` hides them (default: 0.75pt black, butt caps).
-/// - axis-stroke (stroke, none): Stroke for the scale-bar lines and the coordinate-axis ticks. `none` hides them (default: 0.75pt black, butt caps). Tick labels always inherit the ambient text color.
+/// - axis-stroke (stroke, none): Stroke for the coordinate axis and its ticks. `none` hides them (default: 0.75pt black, butt caps). Tick labels always inherit the ambient text color.
 /// - label-size (length): Label font size (default: 0.85em).
 /// - label-horizontal-gap (length): Horizontal spacing between labels (default: 3pt).
 /// - label-vertical-gap (length): Vertical gap between labels (default: 3pt).
 /// - label-line-distance (length): Distance kept between leaders and labels. Leaders can disappear between labels unless both label gaps are more than twice this distance (default: 0.75pt).
 /// - label-leader-offset (length): Gap between genes and their label leaders. Leaders that cross other genes touch their own gene instead (default: 3.5pt).
 /// - label-track-gap (length): Gap between the labels and the genes or coordinate axis next to them (default: 9pt).
-/// - scale-bar (bool): Whether to draw a scale bar below the map. Its length is measured along the backbone (default: false).
+/// - show-scale-bar (bool): Whether to draw a scale bar below the map. Its length is measured along the backbone (default: false).
 /// - scale-length (auto, int, float): Requested scale-bar length. Positive when specified (default: auto).
-/// - min-auto-bar-width (length): Minimum auto-selected scale-bar width when space allows (default: 2.5em).
+/// - scale-min-auto-width (length): Minimum auto-selected scale-bar width when space allows (default: 2.5em).
 /// - unit (str, none): Optional unit suffix for the scale bar and coordinate axis (default: none).
-/// - coordinate-axis (bool): Whether to draw coordinate ticks (default: false).
-/// - coordinate-axis-side (str): Side of the rings on which ticks are drawn, "inside" or "outside" (default: "inside").
-/// - coordinate-axis-track-gap (length): Gap between the rings and the ticks (default: 6pt).
-/// - coordinate-axis-label-size (length): Tick-label size (default: 0.85em).
-/// - scale-bar-gap (length): Vertical gap above the scale bar (default: 6pt).
-/// - scale-tick-height (length): Tick height for the scale bar and coordinate axis (default: 5pt).
+/// - show-coordinate-axis (bool): Whether to draw coordinate ticks (default: false).
+/// - axis-side (str): Side of the rings on which ticks are drawn, "inside" or "outside" (default: "inside").
+/// - axis-gap (length): Gap between the rings and the ticks (default: 6pt).
+/// - axis-tick-length (length): Coordinate-axis tick length (default: 5pt).
+/// - axis-label-size (length): Tick-label size (default: 0.85em).
+/// - axis-label-gap (length): Gap between the axis ticks and their labels (default: 2.5pt).
+/// - scale-stroke (stroke, none): Stroke for the scale bar and its ticks. `none` hides them (default: 0.75pt black, butt caps).
+/// - scale-gap (length): Vertical gap above the scale bar (default: 6pt).
+/// - scale-tick-length (length): Scale-bar tick length (default: 5pt).
 /// - scale-label-size (length): Scale-bar label size (default: 0.85em).
+/// - scale-label-gap (length): Gap between the scale-bar ticks and its label (default: 1.5pt).
 /// -> content
 #let render-circular-genome-map(
   genes,
@@ -203,17 +222,21 @@
   label-line-distance: 0.75pt,
   label-leader-offset: 3.5pt,
   label-track-gap: 9pt,
-  scale-bar: false,
+  show-scale-bar: false,
   scale-length: auto,
-  min-auto-bar-width: 2.5em,
+  scale-min-auto-width: 2.5em,
   unit: none,
-  coordinate-axis: false,
-  coordinate-axis-side: "inside",
-  coordinate-axis-track-gap: 6pt,
-  coordinate-axis-label-size: 0.85em,
-  scale-bar-gap: 6pt,
-  scale-tick-height: 5pt,
+  show-coordinate-axis: false,
+  axis-side: "inside",
+  axis-gap: 6pt,
+  axis-tick-length: 5pt,
+  axis-label-size: 0.85em,
+  axis-label-gap: _default-axis-label-gap,
+  scale-stroke: _default-axis-stroke,
+  scale-gap: 6pt,
+  scale-tick-length: 5pt,
   scale-label-size: 0.85em,
+  scale-label-gap: _default-scale-label-gap,
 ) = _render-circular-map((
   genes: genes,
   width: width,
@@ -241,15 +264,19 @@
   label-line-distance: label-line-distance,
   label-leader-offset: label-leader-offset,
   label-track-gap: label-track-gap,
-  scale-bar: scale-bar,
+  show-scale-bar: show-scale-bar,
   scale-length: scale-length,
-  min-auto-bar-width: min-auto-bar-width,
+  scale-min-auto-width: scale-min-auto-width,
   unit: unit,
-  coordinate-axis: coordinate-axis,
-  coordinate-axis-side: coordinate-axis-side,
-  coordinate-axis-track-gap: coordinate-axis-track-gap,
-  coordinate-axis-label-size: coordinate-axis-label-size,
-  scale-bar-gap: scale-bar-gap,
-  scale-tick-height: scale-tick-height,
+  show-coordinate-axis: show-coordinate-axis,
+  axis-side: axis-side,
+  axis-gap: axis-gap,
+  axis-tick-length: axis-tick-length,
+  axis-label-size: axis-label-size,
+  axis-label-gap: axis-label-gap,
+  scale-stroke: scale-stroke,
+  scale-gap: scale-gap,
+  scale-tick-length: scale-tick-length,
   scale-label-size: scale-label-size,
+  scale-label-gap: scale-label-gap,
 ))

@@ -27,7 +27,7 @@
   align: horizon,
   render-linear-genome-map(
     locus,
-    coordinate-axis: true,
+    show-coordinate-axis: true,
     width: 100%,
     gene-stroke: stroke(thickness: 1pt, paint: text-color, join: "miter"),
     label-stroke: stroke(thickness: 1pt, paint: text-color, cap: "round"),
@@ -36,7 +36,7 @@
   render-circular-genome-map(
     locus,
     genome-length: 5550,
-    coordinate-axis: true,
+    show-coordinate-axis: true,
     width: 100%,
     gene-stroke: stroke(thickness: 1pt, paint: text-color, join: "miter"),
     label-stroke: stroke(thickness: 1pt, paint: text-color, cap: "round"),

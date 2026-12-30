@@ -202,7 +202,7 @@
 /// Resolves the effective scale-bar length and width.
 ///
 /// When `scale-length` is `auto`, targets the larger of `region-length / 10`
-/// and the length needed to reach `min-auto-bar-width`.
+/// and the length needed to reach `min-auto-width`.
 /// Prefers a rounded value when it fits, otherwise falls back to the exact
 /// target or the largest fitting rounded value.
 ///
@@ -210,7 +210,7 @@
 /// - region-length (float): Underlying coordinate span in scale units.
 /// - x-scale (length): Length per coordinate unit.
 /// - max-bar-width (length): Maximum drawable bar width.
-/// - min-auto-bar-width (length): Minimum rendered width used only in auto mode.
+/// - min-auto-width (length): Minimum rendered width used only in auto mode.
 /// - zero-length-message (str): Error message used when region-length <= 0.
 /// -> dictionary
 #let _resolve-scale-bar-length(
@@ -218,7 +218,7 @@
   region-length,
   x-scale,
   max-bar-width,
-  min-auto-bar-width: 0pt,
+  min-auto-width: 0pt,
   zero-length-message: "Cannot render scale bar for zero-length region.",
 ) = {
   assert(
@@ -242,9 +242,9 @@
     x-scale-abs > 0pt,
     message: "Cannot render scale bar: scale conversion is zero.",
   )
-  let min-auto-bar-width-abs = _assert-length(
-    min-auto-bar-width,
-    "min-auto-bar-width must be non-negative.",
+  let min-auto-width-abs = _assert-length(
+    min-auto-width,
+    "scale-min-auto-width must be non-negative.",
   )
 
   let max-fit-length = max-bar-width-abs / x-scale-abs
@@ -252,7 +252,7 @@
   let resolved-length = if scale-length == auto {
     let auto-target = calc.max(
       region-length / 10,
-      min-auto-bar-width-abs / x-scale-abs,
+      min-auto-width-abs / x-scale-abs,
     )
     let candidate = _round-scale(auto-target)
     if candidate <= max-fit-length {
@@ -332,11 +332,11 @@
 ///
 /// - labels (array): Tick-label strings whose tallest measurement is used.
 /// - label-size (length): Tick-label font size.
-/// - tick-height (length): Tick height.
+/// - tick-length (length): Tick length.
 /// - label-gap (length): Gap between tick and label.
 /// -> length
-#let _tick-row-height(labels, label-size, tick-height, label-gap) = (
-  tick-height
+#let _tick-row-height(labels, label-size, tick-length, label-gap) = (
+  tick-length
     + label-gap
     + labels
       .map(label => measure(_make-axis-scale-label(label, label-size)).height)
@@ -349,7 +349,7 @@
 /// - bar-top (length): Top offset for the scale bar.
 /// - bar-left (length): Left offset for the scale bar.
 /// - bar-width (length): Scale bar width.
-/// - tick-height (length): Tick height.
+/// - tick-length (length): Tick length.
 /// - label-gap (length): Gap between ticks and label.
 /// - label-size (length): Label font size.
 /// - label (str): Label text.
@@ -360,7 +360,7 @@
   bar-top,
   bar-left,
   bar-width,
-  tick-height,
+  tick-length,
   label-gap,
   label-size,
   label,
@@ -380,25 +380,25 @@
 
   box(
     width: row-width-abs,
-    height: bar-top + tick-height + label-gap + label-size-box.height,
+    height: bar-top + tick-length + label-gap + label-size-box.height,
     {
       _draw-horizontal-segment(
         bar-left-abs,
-        bar-top + tick-height / 2,
+        bar-top + tick-length / 2,
         bar-width-abs,
         bar-stroke,
       )
-      _draw-vertical-segment(bar-left-abs, bar-top, tick-height, bar-stroke)
+      _draw-vertical-segment(bar-left-abs, bar-top, tick-length, bar-stroke)
       _draw-vertical-segment(
         bar-left-abs + bar-width-abs,
         bar-top,
-        tick-height,
+        tick-length,
         bar-stroke,
       )
       place(
         top + left,
         dx: label-left,
-        dy: bar-top + tick-height + label-gap,
+        dy: bar-top + tick-length + label-gap,
         label-text,
       )
     },
@@ -411,7 +411,7 @@
 /// - region-end (int): Region end coordinate.
 /// - track-width (length): Axis width.
 /// - axis-top (length): Axis top offset.
-/// - tick-height (length): Tick height.
+/// - tick-length (length): Tick length.
 /// - label-gap (length): Gap between tick and label.
 /// - label-size (length): Label font size.
 /// - axis-stroke (stroke, none): Stroke styling for the axis line and ticks.
@@ -423,7 +423,7 @@
   region-end,
   track-width,
   axis-top,
-  tick-height,
+  tick-length,
   label-gap,
   label-size,
   axis-stroke,
@@ -441,11 +441,11 @@
   )
 
   for entry in tick-layout {
-    _draw-vertical-segment(entry.x, axis-top, tick-height, axis-stroke)
+    _draw-vertical-segment(entry.x, axis-top, tick-length, axis-stroke)
     place(
       top + left,
       dx: entry.label-left,
-      dy: axis-top + tick-height + label-gap,
+      dy: axis-top + tick-length + label-gap,
       entry.label-text,
     )
   }

@@ -1,6 +1,6 @@
 #import "../common/axis_scale.typ": (
-  _default-axis-label-gap, _draw-coordinate-axis, _draw-horizontal-segment,
-  _draw-vertical-segment, _format-scale-label, _tick-row-height,
+  _draw-coordinate-axis, _draw-horizontal-segment, _draw-vertical-segment,
+  _format-scale-label, _tick-row-height,
 )
 #import "../common/interval.typ": _validate-interval
 #import "../common/layout_math.typ": _width-is-unbounded
@@ -194,19 +194,19 @@
       ))
 
       let x-scale = map-width / region.span
-      let axis-gap = if config.coordinate-axis {
-        config.coordinate-axis-track-gap
+      let axis-gap = if config.show-coordinate-axis {
+        config.axis-gap
       } else {
         0pt
       }
-      let axis-height = if config.coordinate-axis {
+      let axis-height = if config.show-coordinate-axis {
         _tick-row-height(
           (region.start, region.end).map(bound => (
             _format-scale-label(bound, config.unit)
           )),
-          config.coordinate-axis-label-size,
-          config.scale-tick-height,
-          _default-axis-label-gap,
+          config.axis-label-size,
+          config.axis-tick-length,
+          config.axis-label-gap,
         )
       } else {
         0pt
@@ -233,7 +233,7 @@
           map-width,
           config,
         )
-        if config.coordinate-axis {
+        if config.show-coordinate-axis {
           // A single position has its tick in the middle of the full width.
           let axis-left = if region.span == 1 { 0pt } else { x-scale / 2 }
           _draw-coordinate-axis(
@@ -241,16 +241,16 @@
             region.end,
             map-width - 2 * axis-left,
             axis-top,
-            config.scale-tick-height,
-            _default-axis-label-gap,
-            config.coordinate-axis-label-size,
+            config.axis-tick-length,
+            config.axis-label-gap,
+            config.axis-label-size,
             config.axis-stroke,
             unit: config.unit,
             axis-left: axis-left,
           )
         }
         if scale-plan != none {
-          _draw-map-scale-bar(scale-plan, config.axis-stroke)
+          _draw-map-scale-bar(scale-plan, config.scale-stroke)
         }
       })
     }))

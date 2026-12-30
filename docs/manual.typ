@@ -370,7 +370,7 @@ The `render-linear-genome-map` function produces a genome map from an array of d
 
 #render-linear-genome-map(
   f_plasmid_locus,
-  coordinate-axis: true,
+  show-coordinate-axis: true,
   unit: "bp",
 )
 ```
@@ -390,7 +390,7 @@ The `render-linear-genome-map` function produces a genome map from an array of d
 #figure(
   render-linear-genome-map(
     f_plasmid_locus,
-    coordinate-axis: true,
+    show-coordinate-axis: true,
     unit: "bp",
   ),
   caption: [Genome map showing the genes within the 65,556--69,544 bp region of the F plasmid of _Escherichia coli_ K-12 (GenBank: AP001918.1).],
@@ -408,7 +408,7 @@ Labels are placed above the genes by default. In the example below:
   f_plasmid_locus,
   inline-labels: true,
   label-color: auto,
-  coordinate-axis: true,
+  show-coordinate-axis: true,
   unit: "bp",
 )
 ```
@@ -418,7 +418,7 @@ Labels are placed above the genes by default. In the example below:
     f_plasmid_locus,
     inline-labels: true,
     label-color: auto,
-    coordinate-axis: true,
+    show-coordinate-axis: true,
     unit: "bp",
   ),
   caption: [Genome map of the same F plasmid region, with labels drawn inside the genes that can hold them.],
@@ -439,14 +439,14 @@ In the F plasmid region, _finP_ and _traJ_ overlap by 9% of _finP_, so they shar
 #render-linear-genome-map(
   f_plasmid_locus,
   max-overlap: 0%,
-  coordinate-axis: true,
+  show-coordinate-axis: true,
   unit: "bp",
 )
 
 #render-linear-genome-map(
   f_plasmid_locus,
   layout: "separate-strands",
-  coordinate-axis: true,
+  show-coordinate-axis: true,
   unit: "bp",
 )
 ```
@@ -456,14 +456,14 @@ In the F plasmid region, _finP_ and _traJ_ overlap by 9% of _finP_, so they shar
     render-linear-genome-map(
       f_plasmid_locus,
       max-overlap: 0%,
-      coordinate-axis: true,
+      show-coordinate-axis: true,
       unit: "bp",
     )
     v(1em)
     render-linear-genome-map(
       f_plasmid_locus,
       layout: "separate-strands",
-      coordinate-axis: true,
+      show-coordinate-axis: true,
       unit: "bp",
     )
   },
@@ -494,8 +494,8 @@ In the example below:
 
 #render-linear-genome-map(
   parsed_gff3_data,
-  coordinate-axis: true,
-  scale-bar: true,
+  show-coordinate-axis: true,
+  show-scale-bar: true,
   unit: "bp",
 )
 ```
@@ -510,8 +510,8 @@ In the example below:
 
 #render-linear-genome-map(
   parsed_gff3_data,
-  coordinate-axis: true,
-  scale-bar: true,
+  show-coordinate-axis: true,
+  show-scale-bar: true,
   unit: "bp",
 )
 
@@ -546,7 +546,7 @@ The `render-circular-genome-map` function draws a complete circular molecule, su
   width: 75%,
   inline-labels: true,
   label-side: "strand",
-  coordinate-axis: true,
+  show-coordinate-axis: true,
   center-label: [*Human mitochondrion* \ 16,569 bp],
 )
 ```
@@ -573,7 +573,7 @@ The `render-circular-genome-map` function draws a complete circular molecule, su
     width: 75%,
     inline-labels: true,
     label-side: "strand",
-    coordinate-axis: true,
+    show-coordinate-axis: true,
     center-label: [*Human mitochondrion* \ 16,569 bp],
   ),
   caption: [Circular map of the human mitochondrial genome (RefSeq: NC_012920.1).],
@@ -585,7 +585,7 @@ Overlaps are resolved as in linear maps, with rings instead of tracks. Features 
 
 - `layout: "separate-strands"` draws forward features outside the backbone and reverse features inside it.
 - `rotation` turns the map clockwise. Without rotation, the first position is at the top.
-- `scale-bar: true` draws a scale bar below the map. Its length is measured along the backbone, so the same distance looks longer on outer rings and shorter on inner ones.
+- `show-scale-bar: true` draws a scale bar below the map. Its length is measured along the backbone, so the same distance looks longer on outer rings and shorter on inner ones.
 
 ```typ
 #let f_plasmid = parse-gff(
@@ -604,8 +604,8 @@ Overlaps are resolved as in linear maps, with rings instead of tracks. Features 
   layout: "separate-strands",
   rotation: 90deg,
   label-size: 0.75em,
-  coordinate-axis: true,
-  scale-bar: true,
+  show-coordinate-axis: true,
+  show-scale-bar: true,
   unit: "bp",
   center-label: [*F plasmid* \ 99,159 bp],
 )
@@ -628,8 +628,8 @@ Overlaps are resolved as in linear maps, with rings instead of tracks. Features 
     layout: "separate-strands",
     rotation: 90deg,
     label-size: 0.75em,
-    coordinate-axis: true,
-    scale-bar: true,
+    show-coordinate-axis: true,
+    show-scale-bar: true,
     unit: "bp",
     center-label: [*F plasmid* \ 99,159 bp],
   ),

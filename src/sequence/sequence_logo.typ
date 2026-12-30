@@ -163,12 +163,12 @@
 /// - sampling-correction (bool): Whether to apply small sample correction (default: true).
 /// - alphabet (auto, str): Sequence alphabet: auto, "aa", "dna", or "rna" (default: auto).
 /// - palette (dictionary, auto): Residue color palette to use (default: auto).
-/// - coordinate-axis (bool): Whether to show the coordinate axis under the logo (default: false).
+/// - show-coordinate-axis (bool): Whether to show the coordinate axis under the logo (default: false).
 /// - axis-stroke (stroke, none): Stroke for the axis line and tick marks. `none` hides them (default: 0.75pt black, butt caps). Tick labels always inherit the ambient text color.
 /// - axis-label-size (length): Axis label font size (default: 0.85em).
-/// - axis-tick-height (length): Axis tick height (default: 5pt).
+/// - axis-tick-length (length): Axis tick length (default: 5pt).
 /// - axis-label-gap (length): Gap between ticks and labels (default: 2.5pt).
-/// - axis-logo-gap (length): Gap between logo and axis (default: 6pt).
+/// - axis-gap (length): Gap between logo and axis (default: 6pt).
 /// -> content
 #let render-sequence-logo(
   alignment,
@@ -180,12 +180,12 @@
   sampling-correction: true,
   alphabet: auto,
   palette: auto,
-  coordinate-axis: false,
+  show-coordinate-axis: false,
   axis-stroke: _default-axis-stroke,
   axis-label-size: 0.85em,
-  axis-tick-height: 5pt,
+  axis-tick-length: 5pt,
   axis-label-gap: _default-axis-label-gap,
-  axis-logo-gap: 6pt,
+  axis-gap: 6pt,
 ) = {
   _validate-alignment(alignment)
   assert(
@@ -257,7 +257,7 @@
           })
         )
 
-        if not coordinate-axis {
+        if not show-coordinate-axis {
           return logo-grid
         }
 
@@ -266,18 +266,18 @@
           "axis-label-size must be positive.",
           positive: true,
         )
-        let axis-tick-height = _assert-length(
-          axis-tick-height,
-          "axis-tick-height must be positive.",
+        let axis-tick-length = _assert-length(
+          axis-tick-length,
+          "axis-tick-length must be positive.",
           positive: true,
         )
         let axis-label-gap = _assert-length(
           axis-label-gap,
           "axis-label-gap must be non-negative.",
         )
-        let axis-logo-gap = _assert-length(
-          axis-logo-gap,
-          "axis-logo-gap must be non-negative.",
+        let axis-gap = _assert-length(
+          axis-gap,
+          "axis-gap must be non-negative.",
         )
         let _ = _resolve-stroke-thickness(
           axis-stroke,
@@ -293,13 +293,13 @@
         } else {
           size.width - col-width
         }
-        let axis-top = _resolve-logo-height(logo-data) + axis-logo-gap
+        let axis-top = _resolve-logo-height(logo-data) + axis-gap
         let total-height = (
           axis-top
             + _tick-row-height(
               (str(last-pos),),
               axis-label-size,
-              axis-tick-height,
+              axis-tick-length,
               axis-label-gap,
             )
         )
@@ -311,7 +311,7 @@
             last-pos,
             axis-width,
             axis-top,
-            axis-tick-height,
+            axis-tick-length,
             axis-label-gap,
             axis-label-size,
             axis-stroke,

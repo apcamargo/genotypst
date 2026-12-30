@@ -149,13 +149,13 @@ To render a genomic locus, you can pass an array of genomic features to the `ren
   align: horizon,
   render-linear-genome-map(
     locus,
-    coordinate-axis: true,
+    show-coordinate-axis: true,
     width: 100%,
   ),
   render-circular-genome-map(
     locus,
     genome-length: 5550,
-    coordinate-axis: true,
+    show-coordinate-axis: true,
     width: 100%,
   ),
 )

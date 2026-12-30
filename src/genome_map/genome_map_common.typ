@@ -1,6 +1,6 @@
 #import "../common/axis_scale.typ": (
-  _default-scale-label-gap, _draw-scale-bar-row, _format-scale-label,
-  _resolve-scale-bar-length, _tick-row-height,
+  _draw-scale-bar-row, _format-scale-label, _resolve-scale-bar-length,
+  _tick-row-height,
 )
 #import "../common/colors.typ": _color-is-opaque, _readable-text-color
 #import "../common/interval.typ": _validate-optional-int-at-least
@@ -43,12 +43,12 @@
     message: "inline-labels must be a boolean.",
   )
   assert(
-    type(config.coordinate-axis) == bool,
-    message: "coordinate-axis must be a boolean.",
+    type(config.show-coordinate-axis) == bool,
+    message: "show-coordinate-axis must be a boolean.",
   )
   assert(
-    type(config.scale-bar) == bool,
-    message: "scale-bar must be a boolean.",
+    type(config.show-scale-bar) == bool,
+    message: "show-scale-bar must be a boolean.",
   )
   assert(
     config.unit == none or type(config.unit) == str,
@@ -113,43 +113,59 @@
     config.label-track-gap,
     "label-track-gap must be non-negative.",
   )
-  if config.scale-bar or config.coordinate-axis {
-    config.scale-tick-height = _assert-length(
-      config.scale-tick-height,
-      "scale-tick-height must be positive.",
+  if config.show-coordinate-axis {
+    config.axis-gap = _assert-length(
+      config.axis-gap,
+      "axis-gap must be non-negative.",
+    )
+    config.axis-tick-length = _assert-length(
+      config.axis-tick-length,
+      "axis-tick-length must be positive.",
       positive: true,
     )
-  }
-  if config.coordinate-axis {
-    config.coordinate-axis-track-gap = _assert-length(
-      config.coordinate-axis-track-gap,
-      "coordinate-axis-track-gap must be non-negative.",
-    )
-    config.coordinate-axis-label-size = _assert-length(
-      config.coordinate-axis-label-size,
-      "coordinate-axis-label-size must be positive.",
+    config.axis-label-size = _assert-length(
+      config.axis-label-size,
+      "axis-label-size must be positive.",
       positive: true,
     )
+    config.axis-label-gap = _assert-length(
+      config.axis-label-gap,
+      "axis-label-gap must be non-negative.",
+    )
+    let _ = _resolve-stroke-thickness(
+      config.axis-stroke,
+      "axis-stroke",
+      line.stroke,
+    )
   }
-  if config.scale-bar {
-    config.scale-bar-gap = _assert-length(
-      config.scale-bar-gap,
-      "scale-bar-gap must be non-negative.",
+  if config.show-scale-bar {
+    config.scale-gap = _assert-length(
+      config.scale-gap,
+      "scale-gap must be non-negative.",
+    )
+    config.scale-tick-length = _assert-length(
+      config.scale-tick-length,
+      "scale-tick-length must be positive.",
+      positive: true,
     )
     config.scale-label-size = _assert-length(
       config.scale-label-size,
       "scale-label-size must be positive.",
       positive: true,
     )
+    config.scale-label-gap = _assert-length(
+      config.scale-label-gap,
+      "scale-label-gap must be non-negative.",
+    )
+    let _ = _resolve-stroke-thickness(
+      config.scale-stroke,
+      "scale-stroke",
+      line.stroke,
+    )
   }
   let _ = _resolve-stroke-thickness(
     config.label-stroke,
     "label-stroke",
-    line.stroke,
-  )
-  let _ = _resolve-stroke-thickness(
-    config.axis-stroke,
-    "axis-stroke",
     line.stroke,
   )
   config
@@ -386,28 +402,30 @@
 ///   with keys:
 ///   - label (str): Formatted scale-bar length.
 ///   - label-size (length): Label font size.
-///   - tick-height (length): Tick height.
+///   - tick-length (length): Tick length.
+///   - label-gap (length): Gap between ticks and label.
 ///   - row-width (length): Width of the scale-bar row.
 ///   - width (length): Scale bar width.
 ///   - top, bottom (length): Vertical extent of the row, including its label.
 #let _prepare-scale-bar(config, span, x-scale, map-size) = {
-  if not config.scale-bar { return none }
+  if not config.show-scale-bar { return none }
   let label-size = config.scale-label-size
-  let tick-height = config.scale-tick-height
+  let tick-length = config.scale-tick-length
   let bar = _resolve-scale-bar-length(
     config.scale-length,
     span,
     x-scale,
     map-size.width,
-    min-auto-bar-width: config.min-auto-bar-width,
+    min-auto-width: config.scale-min-auto-width,
     zero-length-message: "region span must be at least 1 bp",
   )
   let label = _format-scale-label(bar.length, config.unit)
-  let top = map-size.height + config.scale-bar-gap
+  let top = map-size.height + config.scale-gap
   (
     label: label,
     label-size: label-size,
-    tick-height: tick-height,
+    tick-length: tick-length,
+    label-gap: config.scale-label-gap,
     row-width: map-size.width,
     width: bar.width,
     top: top,
@@ -415,8 +433,8 @@
       + _tick-row-height(
         (label,),
         label-size,
-        tick-height,
-        _default-scale-label-gap,
+        tick-length,
+        config.scale-label-gap,
       ),
   )
 }
@@ -424,16 +442,16 @@
 /// Draws a scale bar below a map, aligned to the left.
 ///
 /// - scale-plan (dictionary): Result of `_prepare-scale-bar`.
-/// - axis-stroke (stroke, none): Stroke styling for the bar and its ticks.
+/// - scale-stroke (stroke, none): Stroke styling for the bar and its ticks.
 /// -> content
-#let _draw-map-scale-bar(scale-plan, axis-stroke) = _draw-scale-bar-row(
+#let _draw-map-scale-bar(scale-plan, scale-stroke) = _draw-scale-bar-row(
   scale-plan.row-width,
   scale-plan.top,
   0pt,
   scale-plan.width,
-  scale-plan.tick-height,
-  _default-scale-label-gap,
+  scale-plan.tick-length,
+  scale-plan.label-gap,
   scale-plan.label-size,
   scale-plan.label,
-  axis-stroke,
+  scale-stroke,
 )

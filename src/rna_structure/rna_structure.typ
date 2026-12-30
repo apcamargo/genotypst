@@ -112,7 +112,9 @@
 ///   - position-interval (int, none): Numbered-tick interval.
 ///   - position-tick-length (length, auto): Resolved position-tick length.
 ///   - position-label-gap (length): Resolved tick-label clearance.
-///   - tick-stroke (stroke, none): Tick and terminal-leader stroke.
+///   - position-label-size (length): Position-label font size.
+///   - position-label-color (color): Position-label color.
+///   - position-tick-stroke (stroke, none): Tick and terminal-leader stroke.
 ///   - show-terminal-labels (bool): Whether to add 5' and 3' labels.
 ///   - five-prime-label-color (color): 5' terminal-label color.
 ///   - three-prime-label-color (color): 3' terminal-label color.
@@ -130,7 +132,9 @@
     position-interval,
     position-tick-length,
     position-label-gap,
-    tick-stroke,
+    position-label-size,
+    position-label-color,
+    position-tick-stroke,
     show-terminal-labels,
     five-prime-label-color,
     three-prime-label-color,
@@ -160,7 +164,10 @@
     base-pair-stroke,
     "base-pair-stroke",
   )
-  let resolved-tick-stroke = _resolve-stroke(tick-stroke, "tick-stroke")
+  let resolved-tick-stroke = _resolve-stroke(
+    position-tick-stroke,
+    "position-tick-stroke",
+  )
   let backbone-half-stroke = resolved-backbone-stroke.thickness / 2 / 1pt
   let pair-half-stroke = resolved-base-pair-stroke.thickness / 2 / 1pt
   let minimum-connector-length-pt = minimum-connector-length / 1pt
@@ -455,7 +462,11 @@
       )
       let is-leading-tick = index == 0 and not show-terminal-labels
       if is-internal-tick or is-leading-tick {
-        let body = text(size: 0.85em, fill: _light-medium-gray, str(position))
+        let body = text(
+          size: position-label-size,
+          fill: position-label-color,
+          str(position),
+        )
         let size = measure(body)
         ticks.push(make-tick(
           coordinates.at(index),
@@ -536,7 +547,7 @@
     tick-bodies: tick-bodies,
     backbone-stroke: resolved-backbone-stroke.style,
     pair-stroke: pair-style,
-    tick-stroke: tick-style,
+    position-tick-stroke: tick-style,
     backbone-primitives: backbone-primitives,
     pair-primitives: pair-primitives,
     curves: curves,
@@ -634,7 +645,7 @@
     // Draw tick lines under the nucleotides so they tuck beneath circle edges.
     // Draw labels over the lines so numbers remain readable in tight spaces.
     for tick in fitted-plan.ticks {
-      _place-rna-line(tick.line, plan.tick-stroke)
+      _place-rna-line(tick.line, plan.position-tick-stroke)
     }
     for index in range(plan.box-bodies.len()) {
       let body = plan.box-bodies.at(index)
@@ -790,9 +801,12 @@
 ///   `none` disables ticks (default: 50).
 /// - position-tick-length (length, auto): Length of position tick marks. `auto`
 ///   uses the fitted connector length (default: auto).
-/// - position-label-gap (length): Clearance between tick mark ends and label
-///   numbers (default: 1.2pt).
-/// - tick-stroke (stroke, none): Stroke for position ticks and terminal-label
+/// - position-label-gap (length): Clearance between tick or leader ends and
+///   their position or terminal labels (default: 1.2pt).
+/// - position-label-size (length): Font size of position numbers (default: 0.85em).
+/// - position-label-color (color): Color of position numbers (default: light
+///   medium gray).
+/// - position-tick-stroke (stroke, none): Stroke for position ticks and terminal-label
 ///   leaders. `none` hides them (default: 1pt gray solid).
 /// - show-terminal-labels (bool): Whether to draw 5' and 3' terminal labels
 ///   (default: false).
@@ -818,7 +832,9 @@
   position-interval: 50,
   position-tick-length: auto,
   position-label-gap: 1.2pt,
-  tick-stroke: _default-rna-tick-stroke,
+  position-label-size: 0.85em,
+  position-label-color: _light-medium-gray,
+  position-tick-stroke: _default-rna-tick-stroke,
   show-terminal-labels: false,
   five-prime-label-color: _blue,
   three-prime-label-color: _red,
@@ -911,6 +927,15 @@
       position-label-gap,
       "position-label-gap must be non-negative.",
     )
+    let position-label-size = _assert-length(
+      position-label-size,
+      "position-label-size must be positive.",
+      positive: true,
+    )
+    assert(
+      type(position-label-color) == color,
+      message: "position-label-color must be a color.",
+    )
 
     block(width: width, {
       let layout-data = _layout-data(sequence, structure, layout)
@@ -926,7 +951,9 @@
         position-interval: position-interval,
         position-tick-length: position-tick-length,
         position-label-gap: position-label-gap,
-        tick-stroke: tick-stroke,
+        position-label-size: position-label-size,
+        position-label-color: position-label-color,
+        position-tick-stroke: position-tick-stroke,
         show-terminal-labels: show-terminal-labels,
         five-prime-label-color: five-prime-label-color,
         three-prime-label-color: three-prime-label-color,

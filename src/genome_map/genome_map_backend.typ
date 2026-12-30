@@ -152,7 +152,7 @@
         (
           outside: axis.outside,
           track_gap_pt: axis.track-gap / 1pt,
-          tick_height_pt: axis.tick-height / 1pt,
+          tick_height_pt: axis.tick-length / 1pt,
           label_gap_pt: axis.label-gap / 1pt,
           tick_sets: axis.tick-sets.map(ticks => ticks.map(tick => (
             position: tick.position,

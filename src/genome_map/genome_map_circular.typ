@@ -1,6 +1,5 @@
 #import "../common/axis_scale.typ": (
-  _default-axis-label-gap, _draw-line, _format-scale-label,
-  _resolve-coordinate-axis-tick-sets,
+  _draw-line, _format-scale-label, _resolve-coordinate-axis-tick-sets,
 )
 #import "../common/interval.typ": _validate-optional-int-at-least
 #import "../common/layout_math.typ": _width-is-unbounded
@@ -32,10 +31,12 @@
     config.label-side in ("outside", "inside", "strand"),
     message: "label-side must be 'outside', 'inside', or 'strand'.",
   )
-  assert(
-    config.coordinate-axis-side in ("outside", "inside"),
-    message: "coordinate-axis-side must be 'outside' or 'inside'.",
-  )
+  if config.show-coordinate-axis {
+    assert(
+      config.axis-side in ("outside", "inside"),
+      message: "axis-side must be 'outside' or 'inside'.",
+    )
+  }
 }
 
 /// Resolves the molecule length and the genes that cross its origin.
@@ -374,11 +375,11 @@
         config.label-size,
         curved: true,
       )
-      let tick-sets = if config.coordinate-axis {
+      let tick-sets = if config.show-coordinate-axis {
         _build-circular-tick-sets(
           genome-length,
           config.unit,
-          config.coordinate-axis-label-size,
+          config.axis-label-size,
         )
       } else {
         none
@@ -414,12 +415,12 @@
           circle.stroke,
         ),
         label-side: config.label-side,
-        axis: if config.coordinate-axis {
+        axis: if config.show-coordinate-axis {
           (
-            outside: config.coordinate-axis-side == "outside",
-            track-gap: config.coordinate-axis-track-gap,
-            tick-height: config.scale-tick-height,
-            label-gap: _default-axis-label-gap,
+            outside: config.axis-side == "outside",
+            track-gap: config.axis-gap,
+            tick-length: config.axis-tick-length,
+            label-gap: config.axis-label-gap,
             tick-sets: tick-sets,
           )
         } else {
@@ -451,7 +452,7 @@
           config,
         )
         if scale-plan != none {
-          _draw-map-scale-bar(scale-plan, config.axis-stroke)
+          _draw-map-scale-bar(scale-plan, config.scale-stroke)
         }
       })
     }))

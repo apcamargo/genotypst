@@ -1,7 +1,6 @@
 #import "../common/axis_scale.typ": (
-  _default-scale-label-gap, _draw-horizontal-segment, _draw-line,
-  _draw-scale-bar-row, _draw-vertical-segment, _format-scale-label,
-  _resolve-scale-bar-length,
+  _draw-horizontal-segment, _draw-line, _draw-scale-bar-row,
+  _draw-vertical-segment, _format-scale-label, _resolve-scale-bar-length,
 )
 
 /// Numeric tolerance used when fitting trees into a viewport.
@@ -12,17 +11,18 @@
 /// - fitted-plan (dictionary): Fitted tree data with viewport geometry and
 ///   positioned primitives.
 /// - config (dictionary): Canonical tree render config. Reads `scale-stroke`,
-///   `scale-length`, `unit`, `min-auto-bar-width`, `scale-tick-height`, and
-///   `scale-label-size`.
+///   `scale-length`, `unit`, `scale-min-auto-width`, `scale-tick-length`, and
+///   `scale-label-size`, and `scale-label-gap`.
 /// -> content
 #let _build-scale-plan(fitted-plan, config) = {
   let (
     scale-stroke,
     scale-length,
     unit,
-    min-auto-bar-width,
-    scale-tick-height,
+    scale-min-auto-width,
+    scale-tick-length,
     scale-label-size,
+    scale-label-gap,
     ..,
   ) = config
 
@@ -45,7 +45,7 @@
     fitted-plan.tree-depth,
     fitted-plan.x-scale,
     max-bar-width,
-    min-auto-bar-width: min-auto-bar-width,
+    min-auto-width: scale-min-auto-width,
     zero-length-message: "Cannot render scale bar for zero-depth tree.",
   )
   let scale-label = _format-scale-label(resolved-scale.length, unit)
@@ -54,8 +54,8 @@
     0pt,
     bar-left,
     resolved-scale.width,
-    scale-tick-height,
-    _default-scale-label-gap,
+    scale-tick-length,
+    scale-label-gap,
     scale-label-size,
     scale-label,
     scale-stroke,
@@ -67,9 +67,9 @@
 /// - fitted-plan (dictionary): Fitted tree data with viewport geometry and
 ///   positioned primitives.
 /// - scale-plan (content, none): Optional scale row.
-/// - scale-bar-gap (length): Gap between tree and scale bar.
+/// - scale-gap (length): Gap between tree and scale bar.
 /// -> content
-#let _render-tree-plan(fitted-plan, scale-plan, scale-bar-gap) = {
+#let _render-tree-plan(fitted-plan, scale-plan, scale-gap) = {
   let tree-translation = fitted-plan.tree-translation
   let tree-box = box(
     width: fitted-plan.tree-viewport-width,
@@ -134,7 +134,7 @@
     tree-box
   } else {
     block(breakable: false, stack(
-      spacing: scale-bar-gap,
+      spacing: scale-gap,
       tree-box,
       scale-plan,
     ))

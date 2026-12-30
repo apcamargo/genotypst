@@ -1,3 +1,4 @@
+#import "../common/axis_scale.typ": _default-scale-label-gap
 #import "../common/colors.typ": _medium-gray
 #import "../common/layout_math.typ": (
   _assert-length, _render-width-is-valid, _resolve-length,
@@ -80,25 +81,29 @@
       line.stroke,
     )
   }
-  if config.scale-bar {
+  if config.show-scale-bar {
     let _ = _resolve-stroke-thickness(
       config.scale-stroke,
       "scale-stroke",
       line.stroke,
     )
-    config.scale-bar-gap = _assert-length(
-      config.scale-bar-gap,
-      "scale-bar-gap must be non-negative.",
+    config.scale-gap = _assert-length(
+      config.scale-gap,
+      "scale-gap must be non-negative.",
     )
-    config.scale-tick-height = _assert-length(
-      config.scale-tick-height,
-      "scale-tick-height must be positive.",
+    config.scale-tick-length = _assert-length(
+      config.scale-tick-length,
+      "scale-tick-length must be positive.",
       positive: true,
     )
     config.scale-label-size = _assert-length(
       config.scale-label-size,
       "scale-label-size must be positive.",
       positive: true,
+    )
+    config.scale-label-gap = _assert-length(
+      config.scale-label-gap,
+      "scale-label-gap must be non-negative.",
     )
   }
   config
@@ -114,14 +119,15 @@
 ///     rooted handle used for unrooted trees.
 ///   - cladogram (bool): Whether cladogram mode is enabled.
 ///   - hide-internal-labels (bool): Whether internal labels are omitted.
-///   - scale-bar (bool): Whether scale-bar rendering is enabled.
+///   - show-scale-bar (bool): Whether scale-bar rendering is enabled.
 ///   - optimize-uniform-rotation (bool): Whether fit may optimize global rotation.
 ///   - fit-band-samples (int, none): Band samples used by the fit search.
 ///   - align-tip-labels (bool): Resolved tip-label alignment setting.
 ///   - width, height, branch-stroke, tip-label-color, tip-label-italics,
 ///     internal-label-size, internal-label-color, root-length,
 ///     tip-leader-stroke, scale-stroke, scale-length, unit,
-///     min-auto-bar-width, scale-tick-height, scale-label-size, scale-bar-gap:
+///     scale-min-auto-width, scale-tick-length, scale-label-size, scale-gap,
+///     scale-label-gap:
 ///     validated public arguments, forwarded for the style, fit, and scale-bar
 ///     stages.
 #let _resolve-rectangular-tree-render-config(config) = {
@@ -139,18 +145,22 @@
     root-length,
     orientation,
     cladogram,
-    scale-bar,
+    show-scale-bar,
     scale-length,
     unit,
-    min-auto-bar-width,
+    scale-min-auto-width,
     scale-stroke,
-    scale-bar-gap,
-    scale-tick-height,
+    scale-gap,
+    scale-tick-length,
     scale-label-size,
+    scale-label-gap,
   ) = config
 
   _validate-common-tree-args(hide-internal-labels, cladogram)
-  assert(type(scale-bar) == bool, message: "scale-bar must be a boolean.")
+  assert(
+    type(show-scale-bar) == bool,
+    message: "show-scale-bar must be a boolean.",
+  )
   assert(
     type(align-tip-labels) == bool,
     message: "align-tip-labels must be a boolean.",
@@ -159,7 +169,7 @@
     orientation in ("horizontal", "vertical"),
     message: "orientation must be 'horizontal' or 'vertical'.",
   )
-  if scale-bar {
+  if show-scale-bar {
     assert(
       unit == none or type(unit) == str,
       message: "unit must be a string or none.",
@@ -171,7 +181,7 @@
     suppress-unrooted: false,
     cladogram: cladogram,
     hide-internal-labels: hide-internal-labels,
-    scale-bar: scale-bar,
+    show-scale-bar: show-scale-bar,
     optimize-uniform-rotation: false,
     // Rectangular occupied span is monotone enough that one sample per band
     // keeps the search cheap without changing the generic solver structure.
@@ -189,10 +199,11 @@
     scale-stroke: scale-stroke,
     scale-length: scale-length,
     unit: unit,
-    min-auto-bar-width: min-auto-bar-width,
-    scale-tick-height: scale-tick-height,
+    scale-min-auto-width: scale-min-auto-width,
+    scale-tick-length: scale-tick-length,
     scale-label-size: scale-label-size,
-    scale-bar-gap: scale-bar-gap,
+    scale-gap: scale-gap,
+    scale-label-gap: scale-label-gap,
   )
 }
 
@@ -206,7 +217,7 @@
 ///     rooted handle used for unrooted trees.
 ///   - cladogram (bool): Whether cladogram mode is enabled.
 ///   - hide-internal-labels (bool): Whether internal labels are omitted.
-///   - scale-bar (bool): Whether scale-bar rendering is enabled.
+///   - show-scale-bar (bool): Whether scale-bar rendering is enabled.
 ///   - optimize-uniform-rotation (bool): Whether fit may optimize global rotation.
 ///   - fit-band-samples (int, none): Band samples used by the fit search.
 ///   - align-tip-labels (bool): Always `false`; unrooted layouts do not align
@@ -215,7 +226,8 @@
 ///     internal-label-size, internal-label-color: validated public arguments,
 ///     forwarded for the style and fit stages.
 ///   - root-length, tip-leader-stroke, scale-stroke, scale-length, unit,
-///     min-auto-bar-width, scale-tick-height, scale-label-size, scale-bar-gap:
+///     scale-min-auto-width, scale-tick-length, scale-label-size, scale-gap,
+///     scale-label-gap:
 ///     inert defaults; unrooted layouts draw no root edge, leader lines, or
 ///     scale bar. Present so this config carries the same key set as the
 ///     rectangular one, which `_render-tree` and its stages consume.
@@ -244,7 +256,7 @@
     suppress-unrooted: true,
     cladogram: cladogram,
     hide-internal-labels: hide-internal-labels,
-    scale-bar: false,
+    show-scale-bar: false,
     optimize-uniform-rotation: true,
     fit-band-samples: none,
     align-tip-labels: false,
@@ -260,10 +272,11 @@
     scale-stroke: none,
     scale-length: auto,
     unit: none,
-    min-auto-bar-width: 0pt,
-    scale-tick-height: 0pt,
+    scale-min-auto-width: 0pt,
+    scale-tick-length: 0pt,
     scale-label-size: 0pt,
-    scale-bar-gap: 0pt,
+    scale-gap: 0pt,
+    scale-label-gap: 0pt,
   )
 }
 
@@ -467,10 +480,10 @@
     hide-internal-labels: config.hide-internal-labels,
     layout-kind: config.layout-kind,
   )
-  if config.scale-bar {
+  if config.show-scale-bar {
     assert(
       not layout-tree.effective-cladogram,
-      message: "scale-bar cannot be used when the tree has no branch length information or when it is rendered as a cladogram.",
+      message: "show-scale-bar cannot be used when the tree has no branch length information or when it is rendered as a cladogram.",
     )
   }
   let tree-plan = _build-tree-plan(
@@ -565,13 +578,13 @@
         fitted-plan
       }
       let scale-plan = if (
-        config.scale-bar and not fitted-plan.width-unresolved
+        config.show-scale-bar and not fitted-plan.width-unresolved
       ) {
         _build-scale-plan(fitted-plan, config)
       } else {
         none
       }
-      _render-tree-plan(fitted-plan, scale-plan, config.scale-bar-gap)
+      _render-tree-plan(fitted-plan, scale-plan, config.scale-gap)
     })
   })
 }
@@ -598,17 +611,18 @@
 /// - root-length (length): Length of the rendered root edge (default: 1.2em).
 /// - orientation (str): "horizontal" (root left, tips right) or "vertical" (root bottom, tips up) (default: "horizontal").
 /// - cladogram (bool): Whether to draw the tree as a cladogram with equal branch lengths (default: false).
-/// - scale-bar (bool): Whether to draw a branch-length scale bar below the tree (default: false).
+/// - show-scale-bar (bool): Whether to draw a branch-length scale bar below the tree (default: false).
 ///   Scale bars are unavailable for cladograms and for trees that fall back to
 ///   cladogram rendering because they lack branch length information.
 ///   In vertical orientation, the scale bar can use the full rendered row width.
 /// - scale-length (auto, int, float): Scale-bar length in branch-length units. Positive when specified (default: auto).
 /// - unit (str, none): Optional scale-bar unit suffix (default: none).
-/// - min-auto-bar-width (length): Minimum auto-selected scale-bar width when space allows (default: 2.5em).
+/// - scale-min-auto-width (length): Minimum auto-selected scale-bar width when space allows (default: 2.5em).
 /// - scale-stroke (stroke, none): Stroke for the scale-bar line and ticks. `none` hides them (default: 0.75pt black, butt caps).
-/// - scale-bar-gap (length): Gap between tree and scale bar (default: 0.6em).
-/// - scale-tick-height (length): Scale-bar tick height (default: 5pt).
+/// - scale-gap (length): Gap between tree and scale bar (default: 6pt).
+/// - scale-tick-length (length): Scale-bar tick length (default: 5pt).
 /// - scale-label-size (length): Scale-bar label size (default: 0.85em).
+/// - scale-label-gap (length): Gap between the scale-bar ticks and its label (default: 1.5pt).
 /// -> content
 #let render-rectangular-tree(
   tree-data,
@@ -625,14 +639,15 @@
   root-length: 1.2em,
   orientation: "horizontal",
   cladogram: false,
-  scale-bar: false,
+  show-scale-bar: false,
   scale-length: auto,
   unit: none,
-  min-auto-bar-width: 2.5em,
+  scale-min-auto-width: 2.5em,
   scale-stroke: _default-axis-stroke,
-  scale-bar-gap: 0.6em,
-  scale-tick-height: 5pt,
+  scale-gap: 6pt,
+  scale-tick-length: 5pt,
   scale-label-size: 0.85em,
+  scale-label-gap: _default-scale-label-gap,
 ) = {
   let config = _resolve-rectangular-tree-render-config((
     width: width,
@@ -648,14 +663,15 @@
     root-length: root-length,
     orientation: orientation,
     cladogram: cladogram,
-    scale-bar: scale-bar,
+    show-scale-bar: show-scale-bar,
     scale-length: scale-length,
     unit: unit,
-    min-auto-bar-width: min-auto-bar-width,
+    scale-min-auto-width: scale-min-auto-width,
     scale-stroke: scale-stroke,
-    scale-bar-gap: scale-bar-gap,
-    scale-tick-height: scale-tick-height,
+    scale-gap: scale-gap,
+    scale-tick-length: scale-tick-length,
     scale-label-size: scale-label-size,
+    scale-label-gap: scale-label-gap,
   ))
   _render-tree(tree-data, config)
 }
