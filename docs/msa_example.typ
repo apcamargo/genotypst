@@ -21,7 +21,7 @@
     protein_msa,
     start: 100,
     end: 135,
-    colors: true,
+    show-colors: true,
     show-conservation: true,
   )
 }

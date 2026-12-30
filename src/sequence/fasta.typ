@@ -60,13 +60,13 @@
 ///
 /// - sequences (dictionary): Dictionary mapping sequence identifiers to sequences.
 /// - max-line-length (int): Maximum number of residues per rendered line (default: 60).
-/// - bold-header (bool): Whether to render sequence headers in bold (default: false).
+/// - header-bold (bool): Whether to render sequence headers in bold (default: false).
 /// - entry-spacing (length, none): Vertical spacing between entries. Defaults to line spacing when `none` (default: none).
 /// -> content
 #let render-fasta(
   sequences,
   max-line-length: 60,
-  bold-header: false,
+  header-bold: false,
   entry-spacing: none,
 ) = {
   context {
@@ -88,7 +88,7 @@
     )
 
     for (acc, seq) in sequences.pairs() {
-      let header = if bold-header {
+      let header = if header-bold {
         text(weight: "bold", ">" + acc)
       } else {
         ">" + acc

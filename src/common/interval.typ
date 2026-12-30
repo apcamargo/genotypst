@@ -43,8 +43,8 @@
 
 /// Resolves a 1-indexed inclusive window to 0-indexed [start, end).
 ///
-/// - start (int, none): Optional 1-indexed inclusive start.
-/// - end (int, none): Optional 1-indexed inclusive end.
+/// - start (int, auto): 1-indexed inclusive start.
+/// - end (int, auto): 1-indexed inclusive end.
 /// - max-len (int): Maximum valid 1-indexed position.
 /// - window-name (str): Name used in error messages.
 /// -> dictionary with keys:
@@ -53,12 +53,16 @@
 #let _resolve-1indexed-window(start, end, max-len, window-name: "window") = {
   assert(type(max-len) == int, message: "max-len must be an integer.")
   assert(max-len >= 0, message: "max-len must be non-negative.")
+  assert(start != none, message: "start must be auto or an integer >= 1.")
+  assert(end != none, message: "end must be auto or an integer >= 1.")
+  let start = if start == auto { none } else { start }
+  let end = if end == auto { none } else { end }
   _validate-interval(start, end)
 
   let actual-start = if start == none { 0 } else { calc.max(0, start - 1) }
   let actual-end = if end == none { max-len } else { calc.min(end, max-len) }
-  let start-label = if start == none { "none" } else { str(start) }
-  let end-label = if end == none { "none" } else { str(end) }
+  let start-label = if start == none { "auto" } else { str(start) }
+  let end-label = if end == none { "auto" } else { str(end) }
 
   assert(
     actual-start < actual-end,

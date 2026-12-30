@@ -154,8 +154,8 @@
 /// occupancy instead. `height` controls the vertical scale of the logo stacks.
 ///
 /// - alignment (dictionary): Dictionary mapping sequence identifiers to aligned sequences.
-/// - start (int, none): Starting position (1-indexed, inclusive) (default: none).
-/// - end (int, none): Ending position (1-indexed, inclusive) (default: none).
+/// - start (int, auto): Starting position (1-indexed, inclusive). `auto` uses the first position (default: auto).
+/// - end (int, auto): Ending position (1-indexed, inclusive). `auto` uses the last position (default: auto).
 /// - width (length, auto, ratio, relative): Total width of the logo (default: 100%).
 /// - height (length): Vertical scale used for the logo stacks (default: 60pt).
 /// - stack-scale (str): Whether stack height represents "conservation" or
@@ -172,8 +172,8 @@
 /// -> content
 #let render-sequence-logo(
   alignment,
-  start: none,
-  end: none,
+  start: auto,
+  end: auto,
   width: 100%,
   height: 60pt,
   stack-scale: "conservation",

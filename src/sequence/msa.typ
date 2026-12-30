@@ -10,14 +10,19 @@
 /// Renders a single character in an MSA with optional coloring.
 ///
 /// - char (str): The character to render.
-/// - colors (bool): Whether to apply coloring.
+/// - show-colors (bool): Whether to apply coloring.
 /// - residue-colors (dictionary): Derived residue color pairs.
 /// - use-palette (bool): Whether to use residue palette colors.
 /// -> dictionary with keys:
 ///   - body (content): Rendered character content.
 ///   - fill (color, none): Optional background fill color.
-#let _render-msa-character(char, colors, residue-colors, use-palette: true) = {
-  let derived = if colors and use-palette {
+#let _render-msa-character(
+  char,
+  show-colors,
+  residue-colors,
+  use-palette: true,
+) = {
+  let derived = if show-colors and use-palette {
     _lookup-palette-entry(residue-colors, char)
   } else {
     none
@@ -25,7 +30,7 @@
   if derived != none {
     (body: text(fill: derived.body-fill, char), fill: derived.cell-fill)
   } else {
-    let content = if colors { text(fill: _light-gray, char) } else { char }
+    let content = if show-colors { text(fill: _light-gray, char) } else { char }
     (body: content, fill: none)
   }
 }
@@ -69,7 +74,7 @@
 /// - block (dictionary): Block window with `start` (int, 0-indexed) and `end`
 ///   (int, 0-indexed, exclusive). Grouped so the two bounds cannot be
 ///   transposed at a call site.
-/// - colors (bool): Whether to color residues.
+/// - show-colors (bool): Whether to color residues.
 /// - residue-colors (dictionary): Derived residue color pairs.
 /// - cell-metrics (dictionary): Cell geometry with `width` (length) and
 ///   `outset-y` (length). Grouped for the same reason as `block`.
@@ -82,7 +87,7 @@
   label,
   seq,
   block,
-  colors,
+  show-colors,
   residue-colors,
   cell-metrics,
   consensus-chars: none,
@@ -111,7 +116,7 @@
       }
       _render-msa-character(
         char,
-        colors,
+        show-colors,
         residue-colors,
         use-palette: use-palette,
       )
@@ -131,27 +136,26 @@
 
 /// Resolves the minimum column occupancy threshold to a float.
 ///
-/// - minimum-column-occupancy (ratio, float): Minimum occupancy threshold.
+/// - min-column-occupancy (ratio, float): Minimum occupancy threshold.
 /// -> float
-#let _resolve-minimum-column-occupancy(minimum-column-occupancy) = {
+#let _resolve-min-column-occupancy(min-column-occupancy) = {
   assert(
-    type(minimum-column-occupancy) == ratio
-      or type(minimum-column-occupancy) == float,
-    message: "minimum-column-occupancy must be a ratio or a float.",
+    type(min-column-occupancy) == ratio or type(min-column-occupancy) == float,
+    message: "min-column-occupancy must be a ratio or a float.",
   )
 
-  let normalized = if type(minimum-column-occupancy) == ratio {
+  let normalized = if type(min-column-occupancy) == ratio {
     assert(
-      minimum-column-occupancy <= 100%,
-      message: "minimum-column-occupancy must be <= 100%.",
+      min-column-occupancy <= 100%,
+      message: "min-column-occupancy must be <= 100%.",
     )
-    minimum-column-occupancy / 100%
+    min-column-occupancy / 100%
   } else {
     assert(
-      minimum-column-occupancy <= 1.0,
-      message: "minimum-column-occupancy must be <= 1.0.",
+      min-column-occupancy <= 1.0,
+      message: "min-column-occupancy must be <= 1.0.",
     )
-    minimum-column-occupancy
+    min-column-occupancy
   }
   calc.max(0.0, normalized)
 }
@@ -254,13 +258,13 @@
 /// - alignment (dictionary): Dictionary mapping sequence identifiers to aligned sequences.
 /// - max-label-length (int): Maximum number of characters to display before truncating sequence identifiers (default: 25).
 /// - max-line-length (int): Maximum number of alignment columns per rendered block (default: 50).
-/// - start (int, none): Starting position (1-indexed, inclusive) (default: none).
-/// - end (int, none): Ending position (1-indexed, inclusive) (default: none).
-/// - colors (bool): Whether to color residues by chemical properties (default: false).
+/// - start (int, auto): Starting position (1-indexed, inclusive). `auto` uses the first position (default: auto).
+/// - end (int, auto): Ending position (1-indexed, inclusive). `auto` uses the last position (default: auto).
+/// - show-colors (bool): Whether to color residues by chemical properties (default: false).
 /// - show-consensus-sequence (bool): Whether to show a consensus sequence (default: false).
 /// - color-consensus-only (bool): Whether to color only consensus residues (default: false).
 /// - show-conservation (bool): Whether to show conservation bars (default: false).
-/// - minimum-column-occupancy (ratio, float): Hide columns with occupancy below this threshold (default: 0%).
+/// - min-column-occupancy (ratio, float): Hide columns with occupancy below this threshold (default: 0%).
 /// - sampling-correction (bool): Whether to apply small sample correction (default: true).
 /// - alphabet (auto, str): Sequence alphabet: auto, "aa", "dna", or "rna" (default: auto).
 /// - breakable (bool): Whether to allow blocks to break across pages (default: true).
@@ -270,13 +274,13 @@
   alignment,
   max-label-length: 25,
   max-line-length: 50,
-  start: none,
-  end: none,
-  colors: false,
+  start: auto,
+  end: auto,
+  show-colors: false,
   show-consensus-sequence: false,
   color-consensus-only: false,
   show-conservation: false,
-  minimum-column-occupancy: 0%,
+  min-column-occupancy: 0%,
   sampling-correction: true,
   alphabet: auto,
   breakable: true,
@@ -290,8 +294,8 @@
   let pairs = alignment.pairs()
   if pairs.len() == 0 { return }
 
-  let occupancy-threshold = _resolve-minimum-column-occupancy(
-    minimum-column-occupancy,
+  let occupancy-threshold = _resolve-min-column-occupancy(
+    min-column-occupancy,
   )
   _validate-alignment(alignment)
   let sequences = alignment.values()
@@ -301,7 +305,7 @@
     alphabet,
     palette,
     sequences,
-    enabled: colors,
+    enabled: show-colors,
   )
   let config = resolved.config
   let residue-colors = _derive-residue-colors(resolved.palette)
@@ -315,7 +319,7 @@
 
   let filter-columns = occupancy-threshold > 0.0
   let max-bits = config.max-bits
-  let consensus-coloring-enabled = colors and color-consensus-only
+  let consensus-coloring-enabled = show-colors and color-consensus-only
   let needs-consensus = show-consensus-sequence or consensus-coloring-enabled
   let needs-column-stats = (
     show-conservation or needs-consensus or filter-columns
@@ -407,7 +411,7 @@
             "Consensus",
             consensus-sequence,
             (start: relative-start, end: relative-end),
-            colors,
+            show-colors,
             residue-colors,
             cell-metrics,
           )
@@ -420,7 +424,7 @@
             acc,
             seq,
             (start: block-start, end: block-end),
-            colors,
+            show-colors,
             residue-colors,
             cell-metrics,
             consensus-chars: consensus-chars,

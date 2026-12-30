@@ -201,7 +201,7 @@ The `render-msa` function displays multiple sequence alignments and can optional
 
 In the example below:
 
-- `colors: true` enables residue coloring based on biochemical properties.
+- `show-colors: true` enables residue coloring based on biochemical properties.
 - `show-conservation: true` adds bars above the alignment columns to indicate the residue conservation at each position of the alignment.
 - `start: 100` and `end: 145` limit the display to a specific region of interest (residues 100 to 145).
 
@@ -214,7 +214,7 @@ In the example below:
     protein_msa,
     start: 100,
     end: 145,
-    colors: true,
+    show-colors: true,
     show-conservation: true,
   )
 }
@@ -229,7 +229,7 @@ In the example below:
       protein_msa,
       start: 100,
       end: 145,
-      colors: true,
+      show-colors: true,
       show-conservation: true,
     )
   },
@@ -929,7 +929,7 @@ For example, to color residues in a MSA according to their charge, you can use t
     protein_msa,
     start: 100,
     end: 145,
-    colors: true,
+    show-colors: true,
     palette: residue-palette.aa.charge,
   )
 }
@@ -942,7 +942,7 @@ For example, to color residues in a MSA according to their charge, you can use t
       protein_msa,
       start: 100,
       end: 145,
-      colors: true,
+      show-colors: true,
       palette: residue-palette.aa.charge,
     )
   },
