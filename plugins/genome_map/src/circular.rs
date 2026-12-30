@@ -23,6 +23,8 @@ const UNBOUNDED_RADIUS_PT: f64 = 140.0;
 const RADIUS_ATTEMPTS: usize = 10;
 /// Other radii tried once a layout fits.
 const RADIUS_REFINEMENTS: usize = 1;
+/// Parts into which the range of radii is split when no layout fits.
+const FALLBACK_RADII: u32 = 12;
 /// Unused fraction of the width at which the search stops.
 const ACCEPTED_SLACK: f64 = 0.01;
 const WIDTH_TOLERANCE_PT: f64 = 1e-6;
@@ -385,7 +387,14 @@ impl<'a> Layout<'a> {
                 }
             };
         }
-        best.map(|(_, plan)| plan).ok_or_else(|| {
+        // A slightly different radius can make crowded labels take less room.
+        let fallback = || {
+            let step = (largest - smallest) / f64::from(FALLBACK_RADII);
+            (1..FALLBACK_RADII)
+                .map(|index| self.plan(largest - f64::from(index) * step, Effort::Full))
+                .find(|plan| plan.bounds.right - plan.bounds.left <= width + WIDTH_TOLERANCE_PT)
+        };
+        best.map(|(_, plan)| plan).or_else(fallback).ok_or_else(|| {
             "width is too small for the feature labels. Increase width, reduce label-size, or \
              shorten the labels."
                 .to_string()

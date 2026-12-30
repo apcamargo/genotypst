@@ -26,9 +26,9 @@ const BENT_LEADER_COST: f64 = 6.0;
 const SHIFT_COST: f64 = 0.2;
 const SQUARED_SHIFT_COST: f64 = 0.3;
 /// Cost of a leader that passes behind a label.
-const CROSSED_LABEL_COST: f64 = 2.0;
+const CROSSED_LABEL_COST: f64 = 2.5;
 /// Cost of hiding a stretch of a leader as long as one level.
-const HIDDEN_LEADER_COST: f64 = 1.5;
+const HIDDEN_LEADER_COST: f64 = 2.0;
 /// Cost of a leader that ends next to another one, which makes it unclear which
 /// label belongs to which feature.
 const TOUCHING_LEADERS_COST: f64 = 2.0;
@@ -50,6 +50,21 @@ const SHIFT_STEPS: i32 = 8;
 const SHIFTS_PER_LEVEL: f64 = 2.0;
 /// Rounds in which labels may move to a better position, after the first one.
 const IMPROVEMENT_ROUNDS: usize = 3;
+
+/// Largest number of neighboring labels that are placed again together, and the
+/// orders in which they are tried.
+const GROUP_SIZE: usize = 3;
+const GROUP_ORDERS: [[usize; GROUP_SIZE]; 6] = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+];
+const GROUP_ROUNDS: usize = 3;
+/// Cost of the conflicts within a group above which it is placed again.
+const GROUP_CONFLICT_COST: f64 = 1.0;
 
 /// Room between a label and a feature that sticks out beside it.
 const SECTOR_MARGIN: f64 = 1.5;
@@ -306,6 +321,8 @@ pub(crate) fn place_labels(
 
     if effort == Effort::Full {
         placer.untangle_leaders(specs, &order, &mut placed, &mut scratch);
+        placer.improve_groups(specs, &mut placed, &mut scratch);
+        placer.untangle_leaders(specs, &order, &mut placed, &mut scratch);
     }
 
     let rejected = specs
@@ -324,13 +341,19 @@ pub(crate) fn place_labels(
 /// Going around the circle instead would make every label push the next one
 /// farther from its feature.
 fn placement_order(specs: &[LabelSpec]) -> Vec<usize> {
-    let mut around: Vec<usize> = (0..specs.len()).collect();
-    around.sort_by(|&a, &b| specs[a].angle.total_cmp(&specs[b].angle));
+    let around = labels_around(specs);
 
     // Positions divisible by a larger power of two come first.
     let mut order: Vec<usize> = (0..specs.len()).collect();
     order.sort_by_key(|&position| Reverse(position.trailing_zeros()));
     order.into_iter().map(|position| around[position]).collect()
+}
+
+/// Returns the labels in the order of their features along the circle.
+fn labels_around(specs: &[LabelSpec]) -> Vec<usize> {
+    let mut around: Vec<usize> = (0..specs.len()).collect();
+    around.sort_by(|&a, &b| specs[a].angle.total_cmp(&specs[b].angle));
+    around
 }
 
 impl Path {
@@ -410,6 +433,126 @@ impl Placer<'_> {
                 }
             }
         }
+    }
+
+    /// Places groups of neighboring labels again, in any order, where they are in
+    /// the way of each other. Moving one label at a time cannot reach a layout in
+    /// which every step on the way costs more.
+    fn improve_groups(
+        &self,
+        specs: &[LabelSpec],
+        placed: &mut [Option<Candidate>],
+        scratch: &mut SearchScratch,
+    ) {
+        let mut around = labels_around(specs);
+        around.retain(|&index| placed[index].is_some());
+        let size = around.len().min(GROUP_SIZE);
+        if size < 2 {
+            return;
+        }
+        // The labels wrap around the circle.
+        around.extend_from_within(..size - 1);
+        let groups: Vec<&[usize]> = around.windows(size).collect();
+        let mut needs_update = vec![true; groups.len()];
+        let mut others = Vec::new();
+        for _ in 0..GROUP_ROUNDS {
+            if !needs_update.contains(&true) {
+                break;
+            }
+            for (index, group) in groups.iter().enumerate() {
+                if !std::mem::take(&mut needs_update[index]) {
+                    continue;
+                }
+                let old: Vec<_> = group.iter().filter_map(|&member| placed[member]).collect();
+                let distance_cost: f64 = old.iter().map(|label| label.distance_cost).sum();
+                if self.group_cost(&old, &mut Vec::new()) - distance_cost <= GROUP_CONFLICT_COST {
+                    continue;
+                }
+                others.clear();
+                others.extend(
+                    (0..specs.len())
+                        .filter(|other| !group.contains(other))
+                        .filter_map(|other| placed[other])
+                        .filter(|other| {
+                            let can_touch = |&member: &usize| self.reach(&specs[member])(other);
+                            group.iter().any(can_touch)
+                        }),
+                );
+                let Some(new) = self.best_group(specs, group, &old, &mut others, scratch) else {
+                    continue;
+                };
+                for (&member, &label) in group.iter().zip(&new) {
+                    placed[member] = Some(label);
+                }
+                let margin = UPDATE_MARGIN * self.level_height;
+                for (other, flag) in groups.iter().zip(&mut needs_update) {
+                    *flag |= other
+                        .iter()
+                        .filter_map(|&member| placed[member])
+                        .any(|label| {
+                            let area = label.bounds.inflate(margin, margin);
+                            old.iter()
+                                .chain(&new)
+                                .any(|moved| area.intersects(&moved.bounds))
+                        });
+                }
+            }
+        }
+    }
+
+    /// Returns cheaper positions for a group of labels, if there are any.
+    fn best_group(
+        &self,
+        specs: &[LabelSpec],
+        group: &[usize],
+        old: &[Candidate],
+        others: &mut Vec<Candidate>,
+        scratch: &mut SearchScratch,
+    ) -> Option<Vec<Candidate>> {
+        let count = others.len();
+        let mut lowest = self.group_cost(old, others);
+        let mut best = None;
+        for order in GROUP_ORDERS {
+            let order = order.into_iter().filter(|&member| member < group.len());
+            others.truncate(count);
+            for member in order.clone() {
+                others.extend(self.best_position(&specs[group[member]], None, others, scratch));
+            }
+            if others.len() < count + group.len() {
+                continue;
+            }
+            // The first ones could not take the later ones into account.
+            let mut new = old.to_vec();
+            for member in order {
+                let label = others.remove(count);
+                let label = self
+                    .best_position(&specs[group[member]], Some(label), others, scratch)
+                    .unwrap_or(label);
+                others.push(label);
+                new[member] = label;
+            }
+            others.truncate(count);
+            let cost = self.group_cost(&new, others);
+            if cost < lowest - EPSILON_PT {
+                lowest = cost;
+                best = Some(new);
+            }
+        }
+        others.truncate(count);
+        best
+    }
+
+    /// Returns the cost of a group of labels among others, with each pair counted
+    /// once.
+    fn group_cost(&self, group: &[Candidate], others: &mut Vec<Candidate>) -> f64 {
+        let count = others.len();
+        let mut cost = 0.0;
+        for &label in group {
+            cost += self.cost(&label, others);
+            others.push(label);
+        }
+        others.truncate(count);
+        cost
     }
 
     /// Returns the cost of a label among others. Positions that are not acceptable
@@ -1040,6 +1183,50 @@ mod tests {
             }
         }
         assert!(hidden_parts > 0);
+    }
+
+    fn hidden_leaders(placed: &[ExternalLabel]) -> usize {
+        let is_hidden = |label: &&ExternalLabel| {
+            let (bend, end) = label.bent_segment();
+            let line = Line::segment(bend, end);
+            placed.iter().any(|other| other.rect.clip(&line).is_some())
+        };
+        placed.iter().filter(is_hidden).count()
+    }
+
+    #[test]
+    fn neighboring_labels_do_not_hide_leaders() {
+        // Groups of short genes: tRNA genes of the human mitochondrial genome, and
+        // vapB and vapC of the F plasmid.
+        let groups: [(&[f64], f64); 2] =
+            [(&[122.1, 123.7, 125.9, 127.3], 21.0), (&[64.3, 65.3], 16.0)];
+        for side in [Side::Outside, Side::Inside] {
+            for (angles, width) in groups {
+                let specs = specs(angles.iter().map(|angle| angle.to_radians()), width);
+                let (placed, _) = place_labels(&specs, &zone(side), SPACING, Effort::Full);
+                assert_eq!(placed.len(), specs.len());
+                assert_eq!(hidden_leaders(&placed), 0, "{side:?} {angles:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn crowded_labels_hide_few_leaders() {
+        let mut random = Lcg(11);
+        let (mut hidden, mut total) = (0, 0);
+        for _ in 0..60 {
+            let start = random.below(6283) as f64 / 1000.0;
+            let count = 3 + random.below(4);
+            let angles = (0..count).map(|step| start + 0.03 * step as f64);
+            let specs = specs(angles, 20.0);
+            let (placed, _) = place_labels(&specs, &zone(Side::Outside), SPACING, Effort::Full);
+            hidden += hidden_leaders(&placed);
+            total += placed.len();
+        }
+        assert!(
+            hidden * 20 <= total,
+            "{hidden} of {total} leaders are hidden"
+        );
     }
 
     #[test]
