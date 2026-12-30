@@ -3,7 +3,7 @@
 //! Linear maps stack tracks from top to bottom, and circular maps from the
 //! outermost ring to the innermost one.
 
-use crate::feature::{Feature, GenomicSpan};
+use crate::feature::{Feature, GenomicSpan, Strand};
 use serde::Deserialize;
 
 /// Extra room given to the overlap limit so exact ratios are not rejected.
@@ -243,6 +243,13 @@ fn assign_lanes(
     overlaps: &[Vec<Overlap>],
     options: TrackOptions,
 ) -> Vec<i32> {
+    if !options.resolve_overlaps {
+        return features
+            .iter()
+            .map(|feature| candidate_lane(options.layout, feature.strand, 0))
+            .collect();
+    }
+
     let mut order: Vec<usize> = (0..features.len()).collect();
     order.sort_by_key(|&index| {
         let span = features[index].span();
@@ -254,18 +261,20 @@ fn assign_lanes(
     });
 
     let mut lanes: Vec<Option<i32>> = vec![None; features.len()];
+    let mut taken = Vec::new();
     for index in order {
-        let length = |feature: usize| features[feature].span().len();
-        let conflicts = |overlap: &&Overlap| {
-            let shorter = length(index).min(length(overlap.feature)) as f64;
-            let limit = options.max_overlap * shorter + OVERLAP_EPSILON_BP;
-            options.resolve_overlaps && overlap.length as f64 > limit
-        };
-        let mut taken: Vec<i32> = overlaps[index]
-            .iter()
-            .filter(conflicts)
-            .filter_map(|overlap| lanes[overlap.feature])
-            .collect();
+        let own_len = features[index].span().len();
+        taken.clear();
+        taken.extend(
+            overlaps[index]
+                .iter()
+                .filter(|overlap| {
+                    let shorter = own_len.min(features[overlap.feature].span().len()) as f64;
+                    let limit = options.max_overlap * shorter + OVERLAP_EPSILON_BP;
+                    overlap.length as f64 > limit
+                })
+                .filter_map(|overlap| lanes[overlap.feature]),
+        );
         taken.sort_unstable();
         lanes[index] = (0..)
             .map(|step| candidate_lane(options.layout, features[index].strand, step))
@@ -278,12 +287,12 @@ fn assign_lanes(
 }
 
 /// Returns the lane a feature tries after `step` conflicts.
-fn candidate_lane(layout: TrackLayout, strand: Option<i8>, step: i32) -> i32 {
+fn candidate_lane(layout: TrackLayout, strand: Option<Strand>, step: i32) -> i32 {
     match (layout, strand) {
-        (TrackLayout::Middle, Some(-1)) => -step,
+        (TrackLayout::Middle, Some(Strand::Reverse)) => -step,
         (TrackLayout::Middle, _) => step,
-        (TrackLayout::SeparateStrands, Some(-1)) => -step - 1,
-        (TrackLayout::SeparateStrands, Some(_)) => step + 1,
+        (TrackLayout::SeparateStrands, Some(Strand::Reverse)) => -step - 1,
+        (TrackLayout::SeparateStrands, Some(Strand::Forward)) => step + 1,
         (TrackLayout::SeparateStrands, None) => {
             if step == 0 {
                 1
@@ -299,34 +308,24 @@ mod tests {
     use super::*;
     use crate::testing::Lcg;
 
-    const FORWARD: Option<i8> = Some(1);
-    const REVERSE: Option<i8> = Some(-1);
+    const FORWARD: Option<Strand> = Some(Strand::Forward);
+    const REVERSE: Option<Strand> = Some(Strand::Reverse);
 
-    fn lanes(features: &[(u64, u64, Option<i8>)], layout: TrackLayout, limit: f64) -> Vec<i32> {
+    fn lanes(features: &[(u64, u64, Option<Strand>)], layout: TrackLayout, limit: f64) -> Vec<i32> {
         assign(features, layout, limit, true)
     }
 
     fn assign(
-        features: &[(u64, u64, Option<i8>)],
+        features: &[(u64, u64, Option<Strand>)],
         layout: TrackLayout,
         max_overlap: f64,
         resolve_overlaps: bool,
     ) -> Vec<i32> {
-        let features: Vec<_> = features
-            .iter()
-            .map(|&(start, end, strand)| feature(start, end, strand))
-            .collect();
-        let options = TrackOptions {
-            layout,
-            resolve_overlaps,
-            max_overlap,
-            gap_pt: 4.0,
-        };
-        feature_lanes(&TrackStack::new(&features, 1000, options, 12.0))
+        feature_lanes(&stack_with(features, layout, max_overlap, resolve_overlaps))
     }
 
     /// Builds a feature from zero-based, half-open coordinates.
-    fn feature(start: u64, end: u64, strand: Option<i8>) -> Feature {
+    fn feature(start: u64, end: u64, strand: Option<Strand>) -> Feature {
         Feature {
             start: start + 1,
             end,
@@ -343,18 +342,27 @@ mod tests {
             .collect()
     }
 
-    fn stack(features: &[(u64, u64, Option<i8>)], layout: TrackLayout) -> TrackStack {
+    fn stack_with(
+        features: &[(u64, u64, Option<Strand>)],
+        layout: TrackLayout,
+        max_overlap: f64,
+        resolve_overlaps: bool,
+    ) -> TrackStack {
         let features: Vec<_> = features
             .iter()
             .map(|&(start, end, strand)| feature(start, end, strand))
             .collect();
         let options = TrackOptions {
             layout,
-            resolve_overlaps: true,
-            max_overlap: 0.125,
+            resolve_overlaps,
+            max_overlap,
             gap_pt: 4.0,
         };
         TrackStack::new(&features, 1000, options, 12.0)
+    }
+
+    fn stack(features: &[(u64, u64, Option<Strand>)], layout: TrackLayout) -> TrackStack {
+        stack_with(features, layout, 0.125, true)
     }
 
     #[test]

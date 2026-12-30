@@ -1,6 +1,34 @@
 //! Features and label measurements shared by the linear and circular layouts.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "i8", into = "i8")]
+pub(crate) enum Strand {
+    Forward,
+    Reverse,
+}
+
+impl From<Strand> for i8 {
+    fn from(strand: Strand) -> Self {
+        match strand {
+            Strand::Forward => 1,
+            Strand::Reverse => -1,
+        }
+    }
+}
+
+impl TryFrom<i8> for Strand {
+    type Error = String;
+
+    fn try_from(value: i8) -> Result<Self, Self::Error> {
+        match value {
+            1 => Ok(Strand::Forward),
+            -1 => Ok(Strand::Reverse),
+            other => Err(format!("invalid strand {other}, expected 1 or -1")),
+        }
+    }
+}
 
 /// Feature with 1-based inclusive coordinates. On circular maps, `end` exceeds
 /// the molecule length when the feature crosses the origin.
@@ -8,7 +36,7 @@ use serde::Deserialize;
 pub(crate) struct Feature {
     pub(crate) start: u64,
     pub(crate) end: u64,
-    pub(crate) strand: Option<i8>,
+    pub(crate) strand: Option<Strand>,
     pub(crate) label: Option<FeatureLabel>,
 }
 

@@ -15,14 +15,14 @@ const PACKING_SPAN_STEP_PT: f64 = 1e-6;
 
 /// Spacing and horizontal geometry of a block of labels.
 #[derive(Debug, Clone)]
-pub(crate) struct LayoutRequest {
+pub(crate) struct LayoutRequest<'a> {
     pub(crate) label_height_pt: f64,
     pub(crate) label_horizontal_gap_pt: f64,
     pub(crate) label_vertical_gap_pt: f64,
     pub(crate) label_line_distance_pt: f64,
     /// Gap between the lowest label level and the main track.
     pub(crate) label_track_gap_pt: f64,
-    pub(crate) labels: Vec<MeasuredLabel>,
+    pub(crate) labels: &'a [MeasuredLabel],
 }
 
 /// Horizontal geometry of a label and depth of its leader.
@@ -122,7 +122,7 @@ struct LayoutGeometry {
     underline_offset_pt: f64,
 }
 
-fn build_working_labels(request: &LayoutRequest) -> Vec<WorkingLabel<'_>> {
+fn build_working_labels<'a>(request: &LayoutRequest<'a>) -> Vec<WorkingLabel<'a>> {
     request
         .labels
         .iter()
@@ -238,7 +238,7 @@ fn assign_levels(labels: &mut [WorkingLabel<'_>], spacing: f64, step_pt: f64) ->
     levels.into_iter().map(|level| level.height_pt).collect()
 }
 
-fn layout_geometry(request: &LayoutRequest, highest_level_pt: f64) -> LayoutGeometry {
+fn layout_geometry(request: &LayoutRequest<'_>, highest_level_pt: f64) -> LayoutGeometry {
     let label_height_pt = request.label_height_pt;
     let level_block_height_pt = highest_level_pt + label_height_pt;
 
@@ -268,7 +268,7 @@ fn precompute_level_geometries(layout: &LayoutGeometry, heights: &[f64]) -> Vec<
         .collect()
 }
 
-pub(crate) fn compute_layout(request: &LayoutRequest) -> LayoutResponse {
+pub(crate) fn compute_layout(request: &LayoutRequest<'_>) -> LayoutResponse {
     if request.labels.is_empty() {
         return LayoutResponse {
             level_block_height_pt: 0.0,
@@ -324,27 +324,24 @@ pub(crate) fn compute_layout(request: &LayoutRequest) -> LayoutResponse {
 }
 
 fn visible_segments_for_levels(
-    label_level: usize,
-    line_top_pt: f64,
-    line_bottom_pt: f64,
+    label: RoutingLabel,
     active_levels: &BTreeSet<usize>,
     level_geometries: &[LevelGeometry],
 ) -> Vec<(f64, f64)> {
     let blocked_intervals = active_levels
-        .range(..label_level)
+        .range(..label.level)
         .rev()
         .filter_map(|level| {
             let geometry = level_geometries[*level];
             // Levels whose clearance alone reaches the leader do not hide it.
-            let is_crossed = geometry.raw_bottom_pt + EPSILON_PT >= line_top_pt
-                && geometry.raw_top_pt <= line_bottom_pt + EPSILON_PT;
-            let start_pt = geometry.block_top_pt.max(line_top_pt);
-            let end_pt = geometry.block_bottom_pt.min(line_bottom_pt);
+            let is_crossed = geometry.raw_bottom_pt + EPSILON_PT >= label.line_top_pt
+                && geometry.raw_top_pt <= label.line_bottom_pt + EPSILON_PT;
+            let start_pt = geometry.block_top_pt.max(label.line_top_pt);
+            let end_pt = geometry.block_bottom_pt.min(label.line_bottom_pt);
             (is_crossed && end_pt > start_pt + EPSILON_PT).then_some((start_pt, end_pt))
         });
 
-    visible_intervals(line_top_pt, line_bottom_pt, blocked_intervals)
-        .into_iter()
+    visible_intervals(label.line_top_pt, label.line_bottom_pt, blocked_intervals)
         .map(|(start_pt, end_pt)| (start_pt, end_pt - start_pt))
         .collect()
 }
@@ -395,13 +392,8 @@ fn compute_leader_segments(
             }
             EventKind::Query => {
                 let label = labels[event.label_index];
-                segments_by_label[event.label_index] = visible_segments_for_levels(
-                    label.level,
-                    label.line_top_pt,
-                    label.line_bottom_pt,
-                    &active_levels,
-                    level_geometries,
-                );
+                segments_by_label[event.label_index] =
+                    visible_segments_for_levels(label, &active_levels, level_geometries);
             }
             EventKind::End => {
                 let level = labels[event.label_index].level;
@@ -425,8 +417,6 @@ mod tests {
     const LABEL_TRACK_GAP_PT: f64 = 6.0;
     const LABEL_LEADER_OFFSET_PT: f64 = 4.0;
     const LABEL_LINE_DISTANCE_PT: f64 = 1.0;
-    const UNDERLINE_OFFSET_PT: f64 = LABEL_HEIGHT_PT * 0.14;
-    const CLEARANCE_PT: f64 = LABEL_HEIGHT_PT * 0.25;
 
     fn assert_close(left: f64, right: f64) {
         assert!(
@@ -443,9 +433,15 @@ mod tests {
         }
     }
 
-    fn level_block_height(level_count: usize, label_vertical_gap_pt: f64) -> f64 {
-        level_count as f64 * LABEL_HEIGHT_PT
-            + (level_count.saturating_sub(1)) as f64 * label_vertical_gap_pt
+    fn layout_request(labels: &[MeasuredLabel]) -> LayoutRequest<'_> {
+        LayoutRequest {
+            label_height_pt: LABEL_HEIGHT_PT,
+            label_horizontal_gap_pt: 1.0,
+            label_vertical_gap_pt: 4.0,
+            label_line_distance_pt: LABEL_LINE_DISTANCE_PT,
+            label_track_gap_pt: LABEL_TRACK_GAP_PT,
+            labels,
+        }
     }
 
     /// Routes the leaders of labels given as their level, left and right edges, and
@@ -456,21 +452,16 @@ mod tests {
         line_bottom_pt: f64,
         labels: &[(usize, f64, f64, f64)],
     ) -> Vec<Vec<(f64, f64)>> {
-        let level_base_top_pt =
-            level_block_height(level_count, label_vertical_gap_pt) - LABEL_HEIGHT_PT;
-        let level_geometries: Vec<_> = (0..level_count)
-            .map(|level| {
-                let top_pt =
-                    level_base_top_pt - level as f64 * (LABEL_HEIGHT_PT + label_vertical_gap_pt);
-                let bottom_pt = top_pt + LABEL_HEIGHT_PT;
-                LevelGeometry {
-                    raw_top_pt: top_pt,
-                    raw_bottom_pt: bottom_pt,
-                    block_top_pt: top_pt - CLEARANCE_PT,
-                    block_bottom_pt: bottom_pt + CLEARANCE_PT,
-                }
-            })
+        let request = LayoutRequest {
+            label_vertical_gap_pt,
+            ..layout_request(&[])
+        };
+        let step_pt = LABEL_HEIGHT_PT + label_vertical_gap_pt;
+        let heights: Vec<f64> = (0..level_count)
+            .map(|level| level as f64 * step_pt)
             .collect();
+        let layout = layout_geometry(&request, heights.last().copied().unwrap_or(0.0));
+        let level_geometries = precompute_level_geometries(&layout, &heights);
         let routing_labels: Vec<_> = labels
             .iter()
             .map(|&(level, left_pt, right_pt, query_x_pt)| RoutingLabel {
@@ -478,7 +469,7 @@ mod tests {
                 hit_left_pt: left_pt - LABEL_LINE_DISTANCE_PT,
                 hit_right_pt: right_pt + LABEL_LINE_DISTANCE_PT,
                 query_x_pt,
-                line_top_pt: level_geometries[level].raw_bottom_pt + UNDERLINE_OFFSET_PT,
+                line_top_pt: level_geometries[level].raw_bottom_pt + layout.underline_offset_pt,
                 line_bottom_pt,
             })
             .collect();
@@ -490,9 +481,10 @@ mod tests {
         label_vertical_gap_pt: f64,
         labels: &[(usize, f64, f64, f64)],
     ) -> Vec<Vec<(f64, f64)>> {
-        let line_bottom_pt = level_block_height(level_count, label_vertical_gap_pt)
-            + LABEL_TRACK_GAP_PT
-            - LABEL_LEADER_OFFSET_PT;
+        let highest_level_pt =
+            level_count.saturating_sub(1) as f64 * (LABEL_HEIGHT_PT + label_vertical_gap_pt);
+        let line_bottom_pt =
+            highest_level_pt + LABEL_HEIGHT_PT + LABEL_TRACK_GAP_PT - LABEL_LEADER_OFFSET_PT;
         route(level_count, label_vertical_gap_pt, line_bottom_pt, labels)
     }
 
@@ -513,7 +505,7 @@ mod tests {
     #[test]
     fn clearance_only_overlap_keeps_full_leader() {
         let labels = [(0, 20.0, 40.0, 30.0), (1, 24.0, 44.0, 30.0)];
-        let segments = route(2, 4.0, level_block_height(2, 4.0) + 1.0 - 12.0, &labels);
+        let segments = route(2, 4.0, 24.0 + 1.0 - 12.0, &labels);
 
         assert_segments(&segments[1], &[(11.4, 1.6)]);
     }
@@ -610,7 +602,7 @@ mod tests {
         }
     }
 
-    fn assert_layout_matches_reference_levels(request: &LayoutRequest) {
+    fn assert_layout_matches_reference_levels(request: &LayoutRequest<'_>) {
         let mut working = build_working_labels(request);
         sort_for_packing(&mut working);
         let level_count = reference_assign_levels(&mut working, request.label_horizontal_gap_pt);
@@ -637,49 +629,25 @@ mod tests {
         let labels: Vec<MeasuredLabel> = (0..10)
             .map(|i| simple_measured_label(15.0 + i as f64 * 8.0, 10.0, 15.0 + i as f64 * 8.0))
             .collect();
-        let request = LayoutRequest {
-            label_height_pt: LABEL_HEIGHT_PT,
-            label_horizontal_gap_pt: 1.0,
-            label_vertical_gap_pt: 4.0,
-            label_line_distance_pt: LABEL_LINE_DISTANCE_PT,
-            label_track_gap_pt: LABEL_TRACK_GAP_PT,
-            labels,
-        };
-        assert_layout_matches_reference_levels(&request);
+        assert_layout_matches_reference_levels(&layout_request(&labels));
     }
 
     #[test]
     fn layout_matches_reference_just_touching() {
-        let spacing = 1.0;
         let labels = vec![
             simple_measured_label(15.0, 10.0, 15.0),
             simple_measured_label(36.0, 10.0, 36.0),
         ];
-        let request = LayoutRequest {
-            label_height_pt: LABEL_HEIGHT_PT,
-            label_horizontal_gap_pt: spacing,
-            label_vertical_gap_pt: 4.0,
-            label_line_distance_pt: LABEL_LINE_DISTANCE_PT,
-            label_track_gap_pt: LABEL_TRACK_GAP_PT,
-            labels,
-        };
-        assert_layout_matches_reference_levels(&request);
+        assert_layout_matches_reference_levels(&layout_request(&labels));
     }
 
     #[test]
     fn layout_preserves_source_order_for_equal_packing_and_center() {
-        let request = LayoutRequest {
-            label_height_pt: LABEL_HEIGHT_PT,
-            label_horizontal_gap_pt: 1.0,
-            label_vertical_gap_pt: 4.0,
-            label_line_distance_pt: LABEL_LINE_DISTANCE_PT,
-            label_track_gap_pt: LABEL_TRACK_GAP_PT,
-            labels: vec![
-                measured_label(0.0, 20.0, 10.0),
-                measured_label(0.0, 20.0, 10.0),
-            ],
-        };
-        let response = compute_layout(&request);
+        let labels = vec![
+            measured_label(0.0, 20.0, 10.0),
+            measured_label(0.0, 20.0, 10.0),
+        ];
+        let response = compute_layout(&layout_request(&labels));
         let source_order: Vec<usize> = response
             .labels
             .iter()
@@ -717,7 +685,7 @@ mod tests {
                 label_vertical_gap_pt: v_gap,
                 label_line_distance_pt: line_dist,
                 label_track_gap_pt: track_gap,
-                labels,
+                labels: &labels,
             };
 
             assert_layout_matches_reference_levels(&request);
@@ -730,14 +698,7 @@ mod tests {
             measured_label(0.0, 20.0, 10.0),
             measured_label(2.0, 22.0 + 1e-12, 12.0),
         ];
-        let response = compute_layout(&LayoutRequest {
-            label_height_pt: LABEL_HEIGHT_PT,
-            label_horizontal_gap_pt: 1.0,
-            label_vertical_gap_pt: 4.0,
-            label_line_distance_pt: LABEL_LINE_DISTANCE_PT,
-            label_track_gap_pt: LABEL_TRACK_GAP_PT,
-            labels,
-        });
+        let response = compute_layout(&layout_request(&labels));
         assert!(response.labels[0].top_pt > response.labels[1].top_pt);
     }
 
@@ -752,14 +713,7 @@ mod tests {
                 simple_measured_label(52.0, 9.0, 52.0),
                 simple_measured_label(90.0, 10.0, 90.0),
             ];
-            let response = compute_layout(&LayoutRequest {
-                label_height_pt: LABEL_HEIGHT_PT,
-                label_horizontal_gap_pt: 1.0,
-                label_vertical_gap_pt: 4.0,
-                label_line_distance_pt: LABEL_LINE_DISTANCE_PT,
-                label_track_gap_pt: LABEL_TRACK_GAP_PT,
-                labels,
-            });
+            let response = compute_layout(&layout_request(&labels));
             let bottom = response.level_block_height_pt - LABEL_HEIGHT_PT;
             response
                 .labels
@@ -782,14 +736,8 @@ mod tests {
     fn leaders_reach_the_depth_of_their_gene() {
         let mut deep = simple_measured_label(50.0, 10.0, 50.0);
         deep.leader_depth_pt = 16.0;
-        let response = compute_layout(&LayoutRequest {
-            label_height_pt: LABEL_HEIGHT_PT,
-            label_horizontal_gap_pt: 1.0,
-            label_vertical_gap_pt: 4.0,
-            label_line_distance_pt: LABEL_LINE_DISTANCE_PT,
-            label_track_gap_pt: LABEL_TRACK_GAP_PT,
-            labels: vec![simple_measured_label(15.0, 10.0, 15.0), deep],
-        });
+        let labels = vec![simple_measured_label(15.0, 10.0, 15.0), deep];
+        let response = compute_layout(&layout_request(&labels));
         let ends: Vec<f64> = response
             .labels
             .iter()

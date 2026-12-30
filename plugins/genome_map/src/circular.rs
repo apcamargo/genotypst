@@ -8,8 +8,8 @@
 use crate::circular_labels::{
     Effort, ExternalLabel, LabelSpec, Sector, Side, Spacing, Zone, place_labels,
 };
-use crate::feature::{Feature, FeatureLabel, InlineText, LabelSize, validate_features};
-use crate::geometry::{Line, Point, Rect, RotatedBox, half_chord, interpolate, polar};
+use crate::feature::{Feature, FeatureLabel, InlineText, LabelSize, Strand, validate_features};
+use crate::geometry::{Line, Point, Rect, RotatedBox, distance, half_chord, interpolate, polar};
 use crate::inline::{FeatureSpan, InlineLabelStyle};
 use crate::intervals::{EPSILON_PT, visible_intervals};
 use crate::tracks::{StackEdge, TrackOptions, TrackStack};
@@ -152,7 +152,6 @@ struct Frame {
 
 #[derive(Debug, Clone, Copy)]
 struct AxisRadii {
-    tick_set: Option<usize>,
     tick_start: f64,
     tick_end: f64,
     label: f64,
@@ -170,6 +169,8 @@ struct Plan {
 struct Layout<'a> {
     request: &'a CircularRequest,
     rings: TrackStack,
+    /// Maximum `(width, height)` of any axis tick label.
+    axis_tick_size: Option<(f64, f64)>,
 }
 
 pub(crate) fn compute_layout(request: &CircularRequest) -> Result<CircularResponse, String> {
@@ -210,12 +211,35 @@ impl<'a> Layout<'a> {
             request.tracks,
             style.feature_height_pt,
         );
-        Self { request, rings }
+        let axis_tick_size = request.axis.as_ref().map(|axis| {
+            axis.tick_sets
+                .iter()
+                .flatten()
+                .fold((0.0_f64, 0.0_f64), |(w, h), tick| {
+                    (w.max(tick.width_pt), h.max(tick.height_pt))
+                })
+        });
+        Self {
+            request,
+            rings,
+            axis_tick_size,
+        }
     }
 
     /// Returns the angle of a zero-based position between two bases.
     fn angle(&self, position: f64) -> f64 {
         self.request.rotation_rad + TAU * position / self.request.length as f64
+    }
+
+    /// Returns the arc length of one base at `radius`.
+    fn arc_scale(&self, radius: f64) -> f64 {
+        TAU * radius / self.request.length as f64
+    }
+
+    /// Returns the start and end angles of a feature.
+    fn feature_arc(&self, feature: &Feature) -> (f64, f64) {
+        let span = feature.span();
+        (self.angle(span.start as f64), self.angle(span.end as f64))
     }
 
     /// Returns the inner and outer radii of the ring that holds a feature.
@@ -240,35 +264,35 @@ impl<'a> Layout<'a> {
         let mut inner_edge =
             (outer_radius - main.1 - half_stroke).min(backbone_radius - half_backbone);
 
-        let axis = request.axis.as_ref().map(|axis| {
-            let ticks = || axis.tick_sets.iter().flatten();
-            let width = ticks().map(|tick| tick.width_pt).fold(0.0, f64::max);
-            let height = ticks().map(|tick| tick.height_pt).fold(0.0, f64::max);
-            let offset = axis.tick_height_pt + axis.label_gap_pt + height / 2.0;
-            let (tick_start, tick_end, label) = if axis.outside {
-                let tick_start = outer_extent + axis.track_gap_pt;
-                let label = tick_start + offset;
-                outer_extent = (label + height / 2.0).hypot(width / 2.0);
-                outer_edge = outer_extent;
-                (tick_start, tick_start + axis.tick_height_pt, label)
-            } else {
-                let tick_start = inner_extent - axis.track_gap_pt;
-                // The corners of a straight label reach farther out than its
-                // middle, so it moves inward to clear the tick.
-                let clearance = (tick_start - offset + height / 2.0).max(1.0);
-                let half_width = (width / 2.0).min(clearance);
-                let label = half_chord(clearance, half_width) - height / 2.0;
-                inner_extent = label - height / 2.0;
-                inner_edge = inner_extent;
-                (tick_start, tick_start - axis.tick_height_pt, label)
-            };
-            AxisRadii {
-                tick_set: self.choose_tick_set(axis, label - height / 2.0),
-                tick_start,
-                tick_end,
-                label,
-            }
-        });
+        let axis = request
+            .axis
+            .as_ref()
+            .zip(self.axis_tick_size)
+            .map(|(axis, (width, height))| {
+                let offset = axis.tick_height_pt + axis.label_gap_pt + height / 2.0;
+                let (tick_start, tick_end, label) = if axis.outside {
+                    let tick_start = outer_extent + axis.track_gap_pt;
+                    let label = tick_start + offset;
+                    outer_extent = (label + height / 2.0).hypot(width / 2.0);
+                    outer_edge = outer_extent;
+                    (tick_start, tick_start + axis.tick_height_pt, label)
+                } else {
+                    let tick_start = inner_extent - axis.track_gap_pt;
+                    // The corners of a straight label reach farther out than its
+                    // middle, so it moves inward to clear the tick.
+                    let clearance = (tick_start - offset + height / 2.0).max(1.0);
+                    let half_width = (width / 2.0).min(clearance);
+                    let label = half_chord(clearance, half_width) - height / 2.0;
+                    inner_extent = label - height / 2.0;
+                    inner_edge = inner_extent;
+                    (tick_start, tick_start - axis.tick_height_pt, label)
+                };
+                AxisRadii {
+                    tick_start,
+                    tick_end,
+                    label,
+                }
+            });
 
         Frame {
             outer_radius,
@@ -404,30 +428,33 @@ impl<'a> Layout<'a> {
             let is_inside = match self.request.label_side {
                 LabelSide::Outside => false,
                 LabelSide::Inside => true,
-                LabelSide::Strand => feature.strand == Some(-1),
+                LabelSide::Strand => feature.strand == Some(Strand::Reverse),
             };
             if is_inside { &mut inside } else { &mut outside }.push(index);
         }
 
-        let (mut external, rejected) = self.place_external(&frame, Side::Inside, &inside, effort);
+        let sectors = self.sectors(&frame, Side::Inside);
+        let (mut external, rejected) =
+            self.place_external(&frame, Side::Inside, sectors, &inside, effort);
         outside.extend(rejected);
+
+        let outside_sectors = self.sectors(&frame, Side::Outside);
+        let edge = Rect::centered(2.0 * frame.outer_edge, 2.0 * frame.outer_edge);
+        let sector_bounds = outside_sectors
+            .iter()
+            .map(|sector| arc_bounds(sector.radius, sector.start, sector.sweep))
+            .fold(edge, |bounds, rect| bounds.union(&rect));
+
         external.extend(
-            self.place_external(&frame, Side::Outside, &outside, effort)
+            self.place_external(&frame, Side::Outside, outside_sectors, &outside, effort)
                 .0,
         );
 
-        let edge = Rect::centered(2.0 * frame.outer_edge, 2.0 * frame.outer_edge);
-        let bounds = self
-            .sectors(&frame, Side::Outside)
+        // Leaders can bend farther out than labels that were moved aside.
+        let bounds = external
             .iter()
-            .map(|sector| arc_bounds(sector.radius, sector.start, sector.sweep))
-            // Leaders can bend farther out than labels that were moved aside.
-            .chain(
-                external
-                    .iter()
-                    .map(|label| label.rect.include(label.leader[1])),
-            )
-            .fold(edge, |bounds, rect| bounds.union(&rect));
+            .map(|label| label.rect.include(label.bend()))
+            .fold(sector_bounds, |bounds, rect| bounds.union(&rect));
         Plan {
             frame,
             inline,
@@ -439,7 +466,7 @@ impl<'a> Layout<'a> {
     /// Returns the extent of a feature along a circle.
     fn feature_span(&self, index: usize, radius: f64) -> FeatureSpan {
         let feature = &self.request.features[index];
-        let scale = TAU * radius / self.request.length as f64;
+        let scale = self.arc_scale(radius);
         let span = feature.span();
         let left = span.start as f64 * scale;
         let right = span.end as f64 * scale;
@@ -461,7 +488,7 @@ impl<'a> Layout<'a> {
         let style = &self.request.inline_label_style;
         let (inner, outer) = self.ring_radii(outer_radius, index);
         let radius = (inner + outer) / 2.0;
-        let scale = TAU * radius / self.request.length as f64;
+        let scale = self.arc_scale(radius);
 
         let ink_height = style.ink_height(label.height_pt);
         let (width, height) = match text {
@@ -518,12 +545,13 @@ impl<'a> Layout<'a> {
                         (radius, radius < frame.inner_edge - EPSILON_PT)
                     }
                 };
-                let span = self.request.features[index].span();
-                let start = self.angle(span.start as f64);
-                sticks_out.then(|| Sector {
-                    start,
-                    sweep: self.angle(span.end as f64) - start,
-                    radius,
+                sticks_out.then(|| {
+                    let (start, end) = self.feature_arc(&self.request.features[index]);
+                    Sector {
+                        start,
+                        sweep: end - start,
+                        radius,
+                    }
                 })
             })
             .collect()
@@ -535,7 +563,7 @@ impl<'a> Layout<'a> {
         let request = self.request;
         let stroke = request.inline_label_style.stroke_thickness_pt;
         let clearance = stroke / 2.0 + request.label_line_distance_pt;
-        let margin = clearance * request.length as f64 / (TAU * radius);
+        let margin = clearance / self.arc_scale(radius);
         let middle = request.features[index].span().middle();
         let edge = match side {
             Side::Outside => StackEdge::First,
@@ -551,6 +579,7 @@ impl<'a> Layout<'a> {
         &self,
         frame: &Frame,
         side: Side,
+        sectors: Vec<Sector>,
         features: &[usize],
         effort: Effort,
     ) -> (Vec<ExternalLabel>, Vec<usize>) {
@@ -568,7 +597,7 @@ impl<'a> Layout<'a> {
         let zone = Zone {
             side,
             edge_radius,
-            sectors: self.sectors(frame, side),
+            sectors,
             label_gap: gap,
             obstacle,
         };
@@ -611,18 +640,21 @@ impl<'a> Layout<'a> {
         place_labels(&specs, &zone, spacing, effort)
     }
 
-    /// Returns the parts of a leader that no tick label or other label covers.
+    /// Returns the parts of a leader that no tick label or other label covers,
+    /// shifted by `origin` into page coordinates.
     fn visible_leader(
         &self,
         label: &ExternalLabel,
         labels: &[ExternalLabel],
         ticks: &[RotatedBox],
+        origin: Point,
     ) -> Vec<Vec<Point>> {
-        let distance = self.request.label_line_distance_pt;
+        let line_margin = self.request.label_line_distance_pt;
+        let shift = |(x, y): Point| (origin.0 + x, origin.1 + y);
         let mut paths: Vec<Vec<Point>> = Vec::new();
         for (from, to) in label.segments() {
             // Round and square caps would draw an empty segment as a dot.
-            if (to.0 - from.0).hypot(to.1 - from.1) <= EPSILON_PT {
+            if distance(from, to) <= EPSILON_PT {
                 continue;
             }
             let line = Line::segment(from, to);
@@ -631,19 +663,20 @@ impl<'a> Layout<'a> {
                 .filter(|other| other.source_index != label.source_index)
                 // Leaders are only interrupted by labels they actually cross.
                 .filter(|other| other.rect.clip(&line).is_some())
-                .filter_map(|other| other.rect.inflate(distance, distance).clip(&line))
+                .filter_map(|other| other.rect.inflate(line_margin, line_margin).clip(&line))
                 .chain(ticks.iter().filter_map(|tick| tick.clip(from, to)))
                 .collect();
             blocked.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
 
+            let shifted_from = shift(from);
             for (start, end) in visible_intervals(0.0, 1.0, blocked) {
-                let end_point = interpolate(from, to, end);
+                let end_point = shift(interpolate(from, to, end));
                 match paths.last_mut() {
                     // Keep the elbow joined when both of its sides are visible.
-                    Some(path) if start == 0.0 && path.last() == Some(&from) => {
+                    Some(path) if start == 0.0 && path.last() == Some(&shifted_from) => {
                         path.push(end_point);
                     }
-                    _ => paths.push(vec![interpolate(from, to, start), end_point]),
+                    _ => paths.push(vec![shift(interpolate(from, to, start)), end_point]),
                 }
             }
         }
@@ -665,9 +698,7 @@ impl<'a> Layout<'a> {
             .enumerate()
             .map(|(index, feature)| {
                 let (inner, outer) = self.ring_radii(frame.outer_radius, index);
-                let span = feature.span();
-                let start = self.angle(span.start as f64);
-                let end = self.angle(span.end as f64);
+                let (start, end) = self.feature_arc(feature);
                 PlacedFeature {
                     inner_radius_pt: inner,
                     outer_radius_pt: outer,
@@ -684,16 +715,17 @@ impl<'a> Layout<'a> {
             .as_ref()
             .zip(frame.axis)
             .and_then(|(axis, radii)| {
-                let tick_set = radii.tick_set?;
-                let distance = request.label_line_distance_pt;
+                let (_, height) = self.axis_tick_size?;
+                let tick_set = self.choose_tick_set(axis, radii.label - height / 2.0)?;
+                let line_margin = request.label_line_distance_pt;
                 let ticks = axis.tick_sets[tick_set]
                     .iter()
                     .map(|tick| {
                         let angle = self.angle(tick.position as f64 - 0.5);
                         tick_boxes.push(RotatedBox::new(
                             polar(radii.label, angle),
-                            tick.width_pt + 2.0 * distance,
-                            tick.height_pt + 2.0 * distance,
+                            tick.width_pt + 2.0 * line_margin,
+                            tick.height_pt + 2.0 * line_margin,
                             angle,
                         ));
                         PlacedTick {
@@ -714,24 +746,16 @@ impl<'a> Layout<'a> {
         let external_labels = plan
             .external
             .iter()
-            .map(|label| {
-                let leader_paths = self
-                    .visible_leader(label, &plan.external, &tick_boxes)
-                    .into_iter()
-                    .map(|path| {
-                        path.into_iter()
-                            .map(|(x, y)| (center_x + x, center_y + y))
-                            .collect()
-                    })
-                    .collect();
-                PlacedExternalLabel {
-                    source_index: label.source_index,
-                    left_pt: center_x + label.rect.left,
-                    top_pt: center_y
-                        + label.rect.top
-                        + request.inline_label_style.overshoot_above_pt,
-                    leader_paths,
-                }
+            .map(|label| PlacedExternalLabel {
+                source_index: label.source_index,
+                left_pt: center_x + label.rect.left,
+                top_pt: center_y + label.rect.top + request.inline_label_style.overshoot_above_pt,
+                leader_paths: self.visible_leader(
+                    label,
+                    &plan.external,
+                    &tick_boxes,
+                    (center_x, center_y),
+                ),
             })
             .collect();
 
@@ -758,8 +782,10 @@ mod tests {
     use std::f64::consts::PI;
 
     const WIDTH_PT: f64 = 450.0;
+    const FORWARD: Option<Strand> = Some(Strand::Forward);
+    const REVERSE: Option<Strand> = Some(Strand::Reverse);
 
-    fn feature(start: u64, end: u64, strand: Option<i8>, label_width: f64) -> Feature {
+    fn feature(start: u64, end: u64, strand: Option<Strand>, label_width: f64) -> Feature {
         Feature {
             start,
             end,
@@ -810,7 +836,7 @@ mod tests {
             .map(|_| {
                 let start = 1 + random.below(10_000);
                 let end = start + 20 + random.below(600);
-                let strand = [Some(1), Some(-1), None][random.below(3) as usize];
+                let strand = [FORWARD, REVERSE, None][random.below(3) as usize];
                 feature(start, end, strand, 10.0 + random.below(50) as f64)
             })
             .collect();
@@ -822,6 +848,13 @@ mod tests {
 
     fn fitted(request: &CircularRequest) -> Plan {
         Layout::new(request).fit().unwrap()
+    }
+
+    fn external(plan: &Plan, source_index: usize) -> &ExternalLabel {
+        plan.external
+            .iter()
+            .find(|label| label.source_index == source_index)
+            .expect("label should be external")
     }
 
     fn assert_labels_are_apart(plan: &Plan) {
@@ -848,7 +881,7 @@ mod tests {
             let leaders: Vec<_> = plan
                 .external
                 .iter()
-                .map(|label| label.segments()[1])
+                .map(ExternalLabel::bent_segment)
                 .collect();
             let crossings = leaders
                 .iter()
@@ -869,9 +902,8 @@ mod tests {
         let layout = Layout::new(request);
         let covers = |index: usize, (x, y): Point| {
             let (inner, outer) = layout.ring_radii(plan.frame.outer_radius, index);
-            let feature = &request.features[index];
-            let start = layout.angle((feature.start - 1) as f64);
-            let sweep = layout.angle(feature.end as f64) - start;
+            let (start, end) = layout.feature_arc(&request.features[index]);
+            let sweep = end - start;
             let radius = x.hypot(y);
             let offset = (x.atan2(-y) - start).rem_euclid(TAU);
             radius > inner + 1e-6 && radius < outer - 1e-6 && offset < sweep
@@ -921,27 +953,22 @@ mod tests {
     fn moved_features_do_not_push_other_labels_out() {
         let features = |moved_end: u64| {
             vec![
-                feature(1, 2_000, Some(1), 20.0),
-                feature(500, moved_end, Some(1), 20.0),
-                feature(4_000, 6_000, Some(1), 20.0),
+                feature(1, 2_000, FORWARD, 20.0),
+                feature(500, moved_end, FORWARD, 20.0),
+                feature(4_000, 6_000, FORWARD, 20.0),
             ]
         };
         let gap = |features: Vec<Feature>| {
             let request = request(features);
             let layout = Layout::new(&request);
             let plan = layout.fit().unwrap();
-            let label = plan
-                .external
-                .iter()
-                .find(|label| label.source_index == 2)
-                .unwrap();
-            let (x, y) = label.leader[2];
+            let (x, y) = external(&plan, 2).leader[2];
             x.hypot(y) - layout.ring_radii(plan.frame.outer_radius, 2).1
         };
         // The second feature shares the ring of the first one only if it is short.
         let mut alone = features(700);
         alone.remove(1);
-        alone.insert(1, feature(2_100, 2_300, Some(1), 20.0));
+        alone.insert(1, feature(2_100, 2_300, FORWARD, 20.0));
         assert!((gap(features(700)) - gap(alone)).abs() < 0.5);
     }
 
@@ -976,29 +1003,19 @@ mod tests {
             assert_labels_are_apart(&plan);
             assert_features_are_clear(&request, &plan);
 
-            let center = Rect {
-                left: -40.0,
-                top: -15.0,
-                right: 40.0,
-                bottom: 15.0,
-            };
+            let center = Rect::centered(80.0, 30.0);
             for label in &plan.external {
                 let rect = label.rect;
                 assert!(!rect.intersects(&center));
-                let target = rect;
                 assert!(
                     label
                         .segments()
                         .iter()
-                        .all(|&(from, to)| target.clip(&Line::segment(from, to)).is_none())
+                        .all(|&(from, to)| rect.clip(&Line::segment(from, to)).is_none())
                 );
-                let reach = rect.left.abs().max(rect.right.abs());
-                let corner = reach.hypot(rect.top.abs().max(rect.bottom.abs()));
-                let nearest_y = rect.top.max(-rect.bottom).max(0.0);
-                let nearest_x = rect.left.max(-rect.right).max(0.0);
                 assert!(
-                    corner <= plan.frame.inner_edge
-                        || nearest_x.hypot(nearest_y) >= plan.frame.outer_edge - 1e-6
+                    rect.max_radius() <= plan.frame.inner_edge
+                        || rect.min_radius() >= plan.frame.outer_edge - 1e-6
                 );
             }
         }
@@ -1007,11 +1024,11 @@ mod tests {
     #[test]
     fn inside_label_search_ends_when_moving_inward_drops_a_feature() {
         let mut request = request(vec![
-            feature(5_201, 5_900, Some(-1), 88.0),
-            feature(6_501, 7_000, Some(-1), 84.0),
-            feature(5_601, 6_000, Some(-1), 12.0),
-            feature(5_801, 6_100, Some(1), 28.0),
-            feature(7_301, 7_700, Some(1), 36.0),
+            feature(5_201, 5_900, REVERSE, 88.0),
+            feature(6_501, 7_000, REVERSE, 84.0),
+            feature(5_601, 6_000, REVERSE, 12.0),
+            feature(5_801, 6_100, FORWARD, 28.0),
+            feature(7_301, 7_700, FORWARD, 36.0),
         ]);
         request.width_pt = Some(400.0);
         request.head_length_pt = 4.2;
@@ -1031,20 +1048,15 @@ mod tests {
     fn leaders_leave_a_gap_unless_they_cross_other_features() {
         // The second feature moves outward and covers the middle of the first.
         let mut request = request(vec![
-            feature(1_000, 3_000, Some(1), 30.0),
-            feature(1_800, 2_200, Some(1), 30.0),
+            feature(1_000, 3_000, FORWARD, 30.0),
+            feature(1_800, 2_200, FORWARD, 30.0),
         ]);
         request.label_leader_offset_pt = 4.5;
         request.label_track_gap_pt = 12.0;
         let layout = Layout::new(&request);
         let plan = layout.fit().unwrap();
         let gap = |index: usize| {
-            let label = plan
-                .external
-                .iter()
-                .find(|label| label.source_index == index)
-                .unwrap();
-            let (x, y) = label.leader[0];
+            let (x, y) = external(&plan, index).leader[0];
             x.hypot(y) - layout.ring_radii(plan.frame.outer_radius, index).1
         };
         assert!(gap(0).abs() < 1e-9);
@@ -1060,8 +1072,8 @@ mod tests {
     fn leaders_never_start_beyond_their_labels() {
         for side in [LabelSide::Outside, LabelSide::Inside] {
             let mut request = request(vec![
-                feature(500, 1_000, Some(1), 30.0),
-                feature(3_000, 4_000, Some(1), 30.0),
+                feature(500, 1_000, FORWARD, 30.0),
+                feature(3_000, 4_000, FORWARD, 30.0),
             ]);
             request.label_side = side;
             for offset in [25.0, 400.0] {
@@ -1069,8 +1081,7 @@ mod tests {
                 let plan = fitted(&request);
                 for label in &plan.external {
                     let [start, _, end] = label.leader;
-                    let length = (end.0 - start.0).hypot(end.1 - start.1);
-                    assert!(length < 1e-6, "{side:?} {offset}: {label:?}");
+                    assert!(distance(start, end) < 1e-6, "{side:?} {offset}: {label:?}");
                 }
             }
         }
@@ -1079,7 +1090,7 @@ mod tests {
     #[test]
     fn leader_paths_have_no_empty_segments() {
         let paths = |track_gap: f64| {
-            let mut request = request(vec![feature(1_000, 3_000, Some(1), 30.0)]);
+            let mut request = request(vec![feature(1_000, 3_000, FORWARD, 30.0)]);
             request.label_leader_offset_pt = 3.5;
             request.label_track_gap_pt = track_gap;
             let mut response = compute_layout(&request).unwrap();
@@ -1095,9 +1106,9 @@ mod tests {
     #[test]
     fn leaders_follow_the_outline_of_short_arrows() {
         // At this width, the arrowhead takes up the whole feature.
-        let mut request = request(vec![feature(1_000, 1_010, Some(1), 30.0)]);
+        let mut request = request(vec![feature(1_000, 1_010, FORWARD, 30.0)]);
         request.label_track_gap_pt = 12.0;
-        let distance = |offset: f64| {
+        let distance_to_corner = |offset: f64| {
             let mut request = request.clone();
             request.label_leader_offset_pt = offset;
             let layout = Layout::new(&request);
@@ -1109,7 +1120,7 @@ mod tests {
         };
         // The nearest part of the outline is the back corner.
         for offset in [1.0, 4.5] {
-            assert!((distance(offset) - offset).abs() < 1e-9);
+            assert!((distance_to_corner(offset) - offset).abs() < 1e-9);
         }
     }
 
@@ -1125,18 +1136,14 @@ mod tests {
     #[test]
     fn strand_side_puts_reverse_labels_inside() {
         let mut request = request(vec![
-            feature(2_400, 2_600, Some(1), 30.0),
-            feature(7_400, 7_600, Some(-1), 30.0),
+            feature(2_400, 2_600, FORWARD, 30.0),
+            feature(7_400, 7_600, REVERSE, 30.0),
         ]);
         request.label_side = LabelSide::Strand;
         let plan = fitted(&request);
         let reaches = |index: usize| {
-            let label = plan
-                .external
-                .iter()
-                .find(|label| label.source_index == index)
-                .unwrap();
-            label.rect.left.abs().max(label.rect.right.abs())
+            let rect = external(&plan, index).rect;
+            rect.left.abs().max(rect.right.abs())
         };
         assert!(reaches(0) > plan.frame.outer_extent);
         assert!(reaches(1) < plan.frame.inner_extent);
@@ -1145,8 +1152,8 @@ mod tests {
     #[test]
     fn labels_draw_inside_features_that_can_hold_them() {
         let mut features = vec![
-            feature(1, 3_400, Some(1), 40.0),
-            feature(3_500, 3_520, Some(1), 40.0),
+            feature(1, 3_400, FORWARD, 40.0),
+            feature(3_500, 3_520, FORWARD, 40.0),
             feature(9_000, 11_000, None, 40.0),
         ];
         for feature in &mut features {
@@ -1194,7 +1201,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        let mut request = request(vec![feature(1, 500, Some(1), 20.0)]);
+        let mut request = request(vec![feature(1, 500, FORWARD, 20.0)]);
         request.axis = Some(Axis {
             outside: false,
             track_gap_pt: 3.0,
@@ -1213,8 +1220,8 @@ mod tests {
     #[test]
     fn separate_strands_keep_the_backbone_between_them() {
         let mut request = request(vec![
-            feature(1, 500, Some(1), 20.0),
-            feature(1, 500, Some(-1), 20.0),
+            feature(1, 500, FORWARD, 20.0),
+            feature(1, 500, REVERSE, 20.0),
         ]);
         request.tracks.layout = TrackLayout::SeparateStrands;
         let response = compute_layout(&request).unwrap();
@@ -1227,7 +1234,7 @@ mod tests {
 
     #[test]
     fn reports_widths_that_cannot_hold_the_map() {
-        let mut request = request(vec![feature(1, 500, Some(1), 20.0)]);
+        let mut request = request(vec![feature(1, 500, FORWARD, 20.0)]);
         request.width_pt = Some(20.0);
         assert!(compute_layout(&request).unwrap_err().contains("rings"));
 
@@ -1238,7 +1245,7 @@ mod tests {
 
     #[test]
     fn unbounded_width_uses_a_default_radius() {
-        let mut request = request(vec![feature(1, 500, Some(1), 20.0)]);
+        let mut request = request(vec![feature(1, 500, FORWARD, 20.0)]);
         request.width_pt = None;
         let response = compute_layout(&request).unwrap();
         assert!((response.features[0].outer_radius_pt - UNBOUNDED_RADIUS_PT).abs() < 1e-9);

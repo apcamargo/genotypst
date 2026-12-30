@@ -8,7 +8,9 @@
 //! Labels stay horizontal, so at the sides of the map, features can be closer
 //! together than rows of text. Leaders may bend there, at a cost.
 
-use crate::geometry::{Line, Point, Rect, distance_to_origin, interpolate, polar, segments_cross};
+use crate::geometry::{
+    Line, Point, Rect, distance, distance_to_origin, interpolate, polar, segments_cross,
+};
 use crate::intervals::{EPSILON_PT, visible_intervals};
 use std::cmp::Reverse;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -133,10 +135,15 @@ impl Zone {
 
     /// Returns how far along a ray a box must be to touch a circle from this side,
     /// or `None` if it does not fit. The box is relative to the end of the ray.
-    fn box_distance(&self, relative: &Rect, angle: f64, radius: f64) -> Option<f64> {
+    fn box_distance(&self, path: &Path, radius: f64) -> Option<f64> {
         match self.side {
-            Side::Outside => Some(distance_outside(relative, angle, radius)),
-            Side::Inside => distance_inside(relative, angle, radius),
+            Side::Outside => Some(distance_outside(
+                &path.relative,
+                path.direction,
+                &path.ray,
+                radius,
+            )),
+            Side::Inside => distance_inside(&path.relative, path.direction, radius),
         }
     }
 }
@@ -165,11 +172,16 @@ pub(crate) struct ExternalLabel {
 }
 
 impl ExternalLabel {
+    pub(crate) fn bend(&self) -> Point {
+        self.leader[1]
+    }
+
+    pub(crate) fn bent_segment(&self) -> (Point, Point) {
+        (self.leader[1], self.leader[2])
+    }
+
     pub(crate) fn segments(&self) -> [(Point, Point); 2] {
-        [
-            (self.leader[0], self.leader[1]),
-            (self.leader[1], self.leader[2]),
-        ]
+        [(self.leader[0], self.leader[1]), self.bent_segment()]
     }
 }
 
@@ -195,11 +207,27 @@ struct Candidate {
 #[derive(Debug, Clone, Copy)]
 struct Path {
     angle: f64,
+    direction: Point,
+    ray: Line,
     /// Label box relative to a point that moves along the angle.
     relative: Rect,
     /// Cost of the path, whatever the distance.
     cost: f64,
     is_bent: bool,
+}
+
+/// Label being placed, with values derived from its angle.
+struct Target<'a> {
+    spec: &'a LabelSpec,
+    direction: Point,
+    own_edge: f64,
+}
+
+/// Reusable scratch buffers for candidate search.
+#[derive(Default)]
+struct SearchScratch {
+    radial_paths: Vec<Path>,
+    blocked: Vec<(f64, f64)>,
 }
 
 struct Placer<'a> {
@@ -230,6 +258,7 @@ pub(crate) fn place_labels(
     let mut placed: Vec<Option<Candidate>> = vec![None; specs.len()];
     let mut needs_update = vec![true; specs.len()];
     let mut others = Vec::new();
+    let mut scratch = SearchScratch::default();
     let rounds = match effort {
         Effort::Draft => 1,
         Effort::Full => 1 + IMPROVEMENT_ROUNDS,
@@ -251,27 +280,32 @@ pub(crate) fn place_labels(
                     .filter(|other| can_touch(other)),
             );
             let old = placed[index];
-            let new = placer.best_position(&specs[index], old, &others);
+            let new = placer.best_position(&specs[index], old, &others, &mut scratch);
             if new.map(|new| new.label.rect) == old.map(|old| old.label.rect) {
                 continue;
             }
             placed[index] = new;
             // A move matters to the labels near its start and its end.
             let margin = UPDATE_MARGIN * placer.level_height;
-            for other in (0..specs.len()).filter(|&other| other != index) {
-                needs_update[other] |= placed[other].as_ref().is_none_or(|other| {
+            for (other, flag) in needs_update.iter_mut().enumerate() {
+                if other == index || *flag {
+                    continue;
+                }
+                if placed[other].as_ref().is_none_or(|other| {
                     let area = other.bounds.inflate(margin, margin);
                     [old, new]
                         .iter()
                         .flatten()
                         .any(|label| area.intersects(&label.bounds))
-                });
+                }) {
+                    *flag = true;
+                }
             }
         }
     }
 
     if effort == Effort::Full {
-        placer.untangle_leaders(specs, &order, &mut placed);
+        placer.untangle_leaders(specs, &order, &mut placed, &mut scratch);
     }
 
     let rejected = specs
@@ -301,7 +335,8 @@ fn placement_order(specs: &[LabelSpec]) -> Vec<usize> {
 
 impl Path {
     fn at(&self, distance: f64) -> Rect {
-        self.relative.translate(polar(distance, self.angle))
+        self.relative
+            .translate((distance * self.direction.0, distance * self.direction.1))
     }
 }
 
@@ -332,6 +367,7 @@ impl Placer<'_> {
         specs: &[LabelSpec],
         order: &[usize],
         placed: &mut [Option<Candidate>],
+        scratch: &mut SearchScratch,
     ) {
         for (position, &a) in order.iter().enumerate() {
             for &b in &order[position + 1..] {
@@ -339,7 +375,7 @@ impl Placer<'_> {
                     continue;
                 };
                 let crosses = old_a.leader_bounds.intersects(&old_b.leader_bounds)
-                    && segments_cross(old_a.label.segments()[1], old_b.label.segments()[1]);
+                    && segments_cross(old_a.label.bent_segment(), old_b.label.bent_segment());
                 if !crosses {
                     continue;
                 }
@@ -355,12 +391,13 @@ impl Placer<'_> {
                 lowest += self.cost(&old_b, &others);
                 others.pop();
                 for (first, second) in [(a, b), (b, a)] {
-                    let Some(new_first) = self.best_position(&specs[first], None, &others) else {
+                    let Some(new_first) = self.best_position(&specs[first], None, &others, scratch)
+                    else {
                         continue;
                     };
                     let mut cost = self.cost(&new_first, &others);
                     others.push(new_first);
-                    let new_second = self.best_position(&specs[second], None, &others);
+                    let new_second = self.best_position(&specs[second], None, &others, scratch);
                     if let Some(new_second) = new_second {
                         cost += self.cost(&new_second, &others);
                         if cost < lowest {
@@ -388,11 +425,18 @@ impl Placer<'_> {
         spec: &LabelSpec,
         current: Option<Candidate>,
         others: &[Candidate],
+        scratch: &mut SearchScratch,
     ) -> Option<Candidate> {
+        let target = Target {
+            spec,
+            direction: polar(1.0, spec.angle),
+            own_edge: self.zone.edge((spec.angle, spec.angle)),
+        };
         // The cost of the current position rules out most others early.
         let mut best = current.map(|label| (self.cost(&label, others), label));
-        for path in self.radial_paths(spec) {
-            self.try_path(spec, &path, others, &mut best);
+        self.fill_radial_paths(&target, &mut scratch.radial_paths);
+        for path in &scratch.radial_paths {
+            self.try_path(&target, path, others, &mut scratch.blocked, &mut best);
         }
         let steps = (1..=SHIFT_STEPS).flat_map(|step| [step, -step]);
         for step in std::iter::once(0).chain(steps) {
@@ -400,7 +444,7 @@ impl Placer<'_> {
             if best.as_ref().is_some_and(|(cost, _)| path.cost >= *cost) {
                 break;
             }
-            self.try_path(spec, &path, others, &mut best);
+            self.try_path(&target, &path, others, &mut scratch.blocked, &mut best);
         }
         best.map(|(_, label)| label)
     }
@@ -408,9 +452,10 @@ impl Placer<'_> {
     /// Replaces the best position with a cheaper one on a path, if there is any.
     fn try_path(
         &self,
-        spec: &LabelSpec,
+        target: &Target<'_>,
         path: &Path,
         others: &[Candidate],
+        blocked: &mut Vec<(f64, f64)>,
         best: &mut Option<(f64, Candidate)>,
     ) {
         let limit = |best: &Option<(f64, Candidate)>| {
@@ -419,15 +464,15 @@ impl Placer<'_> {
         if path.cost >= limit(best) {
             return;
         }
-        let Some((base, nearest)) = self.first_distances(spec, path) else {
+        let Some((base, nearest)) = self.first_distances(target.own_edge, path) else {
             return;
         };
-        for distance in self.free_distances(path, nearest, others) {
+        for distance in self.free_distances(path, nearest, others, blocked) {
             let cost = path.cost + (distance - base).abs() / self.level_height;
             if cost >= limit(best) {
                 break;
             }
-            let Some(mut label) = self.position(spec, path, distance) else {
+            let Some(mut label) = self.position(target, path, distance) else {
                 continue;
             };
             label.distance_cost = cost;
@@ -437,13 +482,15 @@ impl Placer<'_> {
         }
     }
 
-    /// Returns the paths on which the leader stays on the radius of its feature,
-    /// from the cheapest to the most expensive.
-    fn radial_paths(&self, spec: &LabelSpec) -> Vec<Path> {
+    /// Fills `paths` with the paths on which the leader stays on the radius of
+    /// its feature, from the cheapest to the most expensive.
+    fn fill_radial_paths(&self, target: &Target<'_>, paths: &mut Vec<Path>) {
+        let spec = target.spec;
+        let direction = target.direction;
+        paths.clear();
+        let ray = Line::ray_dir(direction);
         let half = (spec.width / 2.0, spec.height / 2.0);
-        let direction = polar(1.0, spec.angle);
         let outward = self.zone.side.sign();
-        let mut paths = Vec::new();
         // The leader ends at the horizontal or the vertical edge of the label that
         // faces the rings.
         let edges = [
@@ -469,6 +516,8 @@ impl Placer<'_> {
                 let off_center = (center.0 * direction.1 - center.1 * direction.0).abs();
                 paths.push(Path {
                     angle: spec.angle,
+                    direction,
+                    ray,
                     relative: Rect::centered(spec.width, spec.height).translate(center),
                     cost: off_center / self.level_height * OFF_CENTER_COST,
                     is_bent: false,
@@ -476,14 +525,17 @@ impl Placer<'_> {
             }
         }
         paths.sort_by(|a, b| a.cost.total_cmp(&b.cost));
-        paths
     }
 
     /// Returns a path for a label that is moved along the circle by a number of
     /// levels.
     fn bent_path(&self, spec: &LabelSpec, shift: f64) -> Path {
+        let angle = spec.angle + shift * self.level_height / self.base_radius;
+        let direction = polar(1.0, angle);
         Path {
-            angle: spec.angle + shift * self.level_height / self.base_radius,
+            angle,
+            direction,
+            ray: Line::ray_dir(direction),
             relative: Rect::centered(spec.width, spec.height),
             cost: BENT_LEADER_COST + shift.abs() * SHIFT_COST + shift * shift * SQUARED_SHIFT_COST,
             is_bent: true,
@@ -493,13 +545,12 @@ impl Placer<'_> {
     /// Returns two distances along a path: next to the edge at the feature of the
     /// label, from which its cost is measured, and next to everything that sticks
     /// out where the label lies.
-    fn first_distances(&self, spec: &LabelSpec, path: &Path) -> Option<(f64, f64)> {
-        let own_edge = self.zone.edge((spec.angle, spec.angle));
+    fn first_distances(&self, own_edge: f64, path: &Path) -> Option<(f64, f64)> {
         let own_radius = self.zone.label_radius(own_edge);
         let distance = |edge: f64| {
             let room = if path.is_bent { BENT_LEADER_ROOM } else { 0.0 };
             let radius = self.zone.label_radius(edge) + self.zone.side.sign() * room;
-            self.zone.box_distance(&path.relative, path.angle, radius)
+            self.zone.box_distance(path, radius)
         };
         let mut edge = self.zone.edge_radius;
         let mut nearest = distance(edge)?;
@@ -557,47 +608,53 @@ impl Placer<'_> {
         self.zone.edge((angle - reach, angle + reach))
     }
 
-    /// Returns the start of each stretch in which a label moving away from the
+    /// Yields the start of each stretch in which a label moving away from the
     /// rings overlaps no other label.
-    fn free_distances(&self, path: &Path, nearest: f64, others: &[Candidate]) -> Vec<f64> {
-        let ray = Line::ray(path.angle);
+    fn free_distances<'a>(
+        &self,
+        path: &Path,
+        nearest: f64,
+        others: &[Candidate],
+        blocked: &'a mut Vec<(f64, f64)>,
+    ) -> impl Iterator<Item = f64> + 'a {
         // Measured from the nearest position, so that both sides grow.
         let sign = self.zone.side.sign();
         let length = match self.zone.side {
             Side::Outside => f64::INFINITY,
             Side::Inside => nearest,
         };
-        let mut blocked: Vec<(f64, f64)> = others
-            .iter()
-            .filter_map(|other| {
-                // Positions of the moving point at which the boxes are too close.
-                let rect = &other.label.rect;
-                Rect {
-                    left: rect.left - path.relative.right,
-                    top: rect.top - path.relative.bottom,
-                    right: rect.right - path.relative.left,
-                    bottom: rect.bottom - path.relative.top,
-                }
-                .inflate(self.spacing.horizontal, self.spacing.vertical)
-                .clip(&ray)
-            })
-            .map(|(start, end)| {
-                let (a, b) = (sign * (start - nearest), sign * (end - nearest));
-                (a.min(b), a.max(b))
-            })
-            .filter(|&(_, end)| end > EPSILON_PT)
-            .collect();
+        blocked.clear();
+        blocked.extend(
+            others
+                .iter()
+                .filter_map(|other| {
+                    // Positions of the moving point at which the boxes are too close.
+                    let rect = &other.label.rect;
+                    Rect {
+                        left: rect.left - path.relative.right,
+                        top: rect.top - path.relative.bottom,
+                        right: rect.right - path.relative.left,
+                        bottom: rect.bottom - path.relative.top,
+                    }
+                    .inflate(self.spacing.horizontal, self.spacing.vertical)
+                    .clip(&path.ray)
+                })
+                .map(|(start, end)| {
+                    let (a, b) = (sign * (start - nearest), sign * (end - nearest));
+                    (a.min(b), a.max(b))
+                })
+                .filter(|&(_, end)| end > EPSILON_PT),
+        );
         blocked.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-        visible_intervals(0.0, length, blocked)
-            .into_iter()
-            .map(|(start, _)| nearest + sign * start)
-            .collect()
+        visible_intervals(0.0, length, blocked.iter().copied())
+            .map(move |(offset, _)| nearest + sign * offset)
     }
 
     /// Returns a label with its leader, or `None` if the leader would cross the rings
     /// or the label would come too close to them.
-    fn position(&self, spec: &LabelSpec, path: &Path, distance: f64) -> Option<Candidate> {
-        let rect = path.at(distance);
+    fn position(&self, target: &Target<'_>, path: &Path, distance_pt: f64) -> Option<Candidate> {
+        let spec = target.spec;
+        let rect = path.at(distance_pt);
         let center = rect.center();
         // The leader follows the angle of its feature until it clears everything
         // on its way to the label.
@@ -611,12 +668,13 @@ impl Placer<'_> {
             Side::Outside => edge.max(spec.anchor_radius + start_length),
             Side::Inside => edge.min(spec.anchor_radius - start_length),
         };
-        let bend = polar(bend_radius, spec.angle);
+        let scale_dir = |radius: f64| (radius * target.direction.0, radius * target.direction.1);
+        let bend = scale_dir(bend_radius);
         // Bent leaders point at the center of the label.
         let target = if path.is_bent {
             center
         } else {
-            polar(distance, spec.angle)
+            scale_dir(distance_pt)
         };
         let padded = rect.inflate(self.spacing.line, self.spacing.line);
         let end = match padded.clip(&Line::segment(bend, target)) {
@@ -628,12 +686,8 @@ impl Placer<'_> {
         let touches_rings = match self.zone.side {
             Side::Outside => distance_to_origin(bend, end) < edge - 1e-6,
             Side::Inside => {
-                let corner = (
-                    rect.left.abs().max(rect.right.abs()),
-                    rect.top.abs().max(rect.bottom.abs()),
-                );
                 let label_radius = self.zone.label_radius(self.edge_near_label(&rect));
-                end.0.hypot(end.1) > edge + 1e-6 || corner.0.hypot(corner.1) > label_radius + 1e-6
+                end.0.hypot(end.1) > edge + 1e-6 || rect.max_radius() > label_radius + 1e-6
             }
         };
         if touches_rings {
@@ -642,15 +696,15 @@ impl Placer<'_> {
         let label = ExternalLabel {
             source_index: spec.source_index,
             rect,
-            leader: [polar(spec.anchor_radius, spec.angle), bend, end],
+            leader: [scale_dir(spec.anchor_radius), bend, end],
         };
-        let distance = self.spacing.line;
-        let leader_bounds = Rect::around(bend, end).inflate(distance, distance);
+        let line_margin = self.spacing.line;
+        let leader_bounds = Rect::around(bend, end).inflate(line_margin, line_margin);
         Some(Candidate {
             label,
             distance_cost: 0.0,
             line: Line::segment(bend, end),
-            length: (end.0 - bend.0).hypot(end.1 - bend.1),
+            length: distance(bend, end),
             padded,
             leader_bounds,
             bounds: padded.union(&leader_bounds),
@@ -661,7 +715,7 @@ impl Placer<'_> {
     /// its leader passes, or `None` if the position is not acceptable or costs at
     /// least `limit`.
     fn penalty(&self, candidate: &Candidate, others: &[Candidate], limit: f64) -> Option<f64> {
-        let leader = candidate.label.segments()[1];
+        let leader = candidate.label.bent_segment();
         if let Some(obstacle) = &self.zone.obstacle
             && (obstacle.intersects(&candidate.label.rect)
                 || obstacle.clip(&candidate.line).is_some())
@@ -678,7 +732,7 @@ impl Placer<'_> {
             }
             penalty += self.hiding_cost(other, candidate) + self.hiding_cost(candidate, other);
             if candidate.leader_bounds.intersects(&other.leader_bounds) {
-                let line = other.label.segments()[1];
+                let line = other.label.bent_segment();
                 if segments_cross(leader, line) {
                     penalty += CROSSING_LEADERS_COST;
                 }
@@ -710,7 +764,7 @@ impl Placer<'_> {
 
 /// Returns how far along a ray from the origin a box must be to touch a circle from
 /// the outside. The box is relative to the end of the ray.
-fn distance_outside(relative: &Rect, angle: f64, radius: f64) -> f64 {
+fn distance_outside(relative: &Rect, direction: Point, ray: &Line, radius: f64) -> f64 {
     // The box is clear once the ray leaves the area in which it would be closer than
     // the radius: a mirrored box with rounded corners.
     let mirrored = Rect {
@@ -719,13 +773,12 @@ fn distance_outside(relative: &Rect, angle: f64, radius: f64) -> f64 {
         right: -relative.left,
         bottom: -relative.top,
     };
-    let ray = Line::ray(angle);
     let sides = [
-        mirrored.inflate(radius, 0.0).clip(&ray),
-        mirrored.inflate(0.0, radius).clip(&ray),
+        mirrored.inflate(radius, 0.0).clip(ray),
+        mirrored.inflate(0.0, radius).clip(ray),
     ];
     let sides = sides.into_iter().flatten().map(|(_, end)| end);
-    let corners = corner_distances(relative, angle, radius)
+    let corners = corner_distances(relative, direction, radius)
         .into_iter()
         .flatten();
     sides.chain(corners).fold(0.0, f64::max)
@@ -733,19 +786,18 @@ fn distance_outside(relative: &Rect, angle: f64, radius: f64) -> f64 {
 
 /// Returns how far along a ray from the origin a box must be for its farthest
 /// corner to lie on a circle, or `None` if the box does not fit.
-fn distance_inside(relative: &Rect, angle: f64, radius: f64) -> Option<f64> {
+fn distance_inside(relative: &Rect, direction: Point, radius: f64) -> Option<f64> {
     if radius <= 0.0 {
         return None;
     }
-    let distance = corner_distances(relative, angle, radius)
+    let distance = corner_distances(relative, direction, radius)
         .into_iter()
         .try_fold(f64::INFINITY, |nearest, corner| Some(nearest.min(corner?)))?;
     (distance > 0.0).then_some(distance)
 }
 
 /// Returns how far along a ray each corner of a box leaves a circle.
-fn corner_distances(relative: &Rect, angle: f64, radius: f64) -> [Option<f64>; 4] {
-    let direction = polar(1.0, angle);
+fn corner_distances(relative: &Rect, direction: Point, radius: f64) -> [Option<f64>; 4] {
     [
         (relative.left, relative.top),
         (relative.right, relative.top),
@@ -772,23 +824,19 @@ mod tests {
         ] {
             for step in 0..64 {
                 let angle = TAU * f64::from(step) / 64.0;
+                let direction = polar(1.0, angle);
+                let ray = Line::ray_dir(direction);
                 let rect = |distance| relative.translate(polar(distance, angle));
 
-                let outside = rect(distance_outside(&relative, angle, 100.0));
-                let nearest = |low: f64, high: f64| low.max(-high).max(0.0);
-                let distance = nearest(outside.left, outside.right)
-                    .hypot(nearest(outside.top, outside.bottom));
-                assert!((distance - 100.0).abs() < 1e-6);
+                let outside = rect(distance_outside(&relative, direction, &ray, 100.0));
+                assert!((outside.min_radius() - 100.0).abs() < 1e-6);
 
-                let inside = rect(distance_inside(&relative, angle, 100.0).unwrap());
-                let farthest = |low: f64, high: f64| low.abs().max(high.abs());
-                let distance =
-                    farthest(inside.left, inside.right).hypot(farthest(inside.top, inside.bottom));
-                assert!((distance - 100.0).abs() < 1e-6);
+                let inside = rect(distance_inside(&relative, direction, 100.0).unwrap());
+                assert!((inside.max_radius() - 100.0).abs() < 1e-6);
             }
         }
         let wide = Rect::centered(40.0, 8.0);
-        assert_eq!(distance_inside(&wide, FRAC_PI_2, 20.0), None);
+        assert_eq!(distance_inside(&wide, polar(1.0, FRAC_PI_2), 20.0), None);
     }
 
     fn zone(side: Side) -> Zone {
@@ -948,7 +996,7 @@ mod tests {
             for (index, a) in placed.iter().enumerate() {
                 for b in &placed[index + 1..] {
                     assert!(
-                        !segments_cross(a.segments()[1], b.segments()[1]),
+                        !segments_cross(a.bent_segment(), b.bent_segment()),
                         "trial {trial}"
                     );
                 }
@@ -973,8 +1021,8 @@ mod tests {
                 let (placed, _) = place_labels(&specs, &zone(side), spacing, Effort::Full);
                 assert!(!placed.is_empty());
                 for label in &placed {
-                    let (bend, end) = label.segments()[1];
-                    let length = (end.0 - bend.0).hypot(end.1 - bend.1);
+                    let (bend, end) = label.bent_segment();
+                    let length = distance(bend, end);
                     let line = Line::segment(bend, end);
                     for other in &placed {
                         if other.source_index == label.source_index
@@ -1018,14 +1066,10 @@ mod tests {
             }
             let (placed, _) = place_labels(&specs, &zone, SPACING, Effort::Full);
             for label in &placed {
-                let Rect {
-                    left,
-                    top,
-                    right,
-                    bottom,
-                } = label.rect;
-                let corner = (left.abs().max(right.abs())).hypot(top.abs().max(bottom.abs()));
-                assert!(corner <= 45.0 - zone.label_gap + 1e-5, "{label:?}");
+                assert!(
+                    label.rect.max_radius() <= 45.0 - zone.label_gap + 1e-5,
+                    "{label:?}"
+                );
             }
         }
     }

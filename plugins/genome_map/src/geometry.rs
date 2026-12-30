@@ -6,7 +6,12 @@
 pub(crate) type Point = (f64, f64);
 
 pub(crate) fn polar(radius: f64, angle: f64) -> Point {
-    (radius * angle.sin(), -radius * angle.cos())
+    let (sin, cos) = angle.sin_cos();
+    (radius * sin, -radius * cos)
+}
+
+pub(crate) fn distance(a: Point, b: Point) -> f64 {
+    (b.0 - a.0).hypot(b.1 - a.1)
 }
 
 /// Returns the point at fraction `t` of a segment, which is exact at both ends.
@@ -56,8 +61,13 @@ impl Line {
     }
 
     /// Returns a ray from the origin. Positions along it are distances.
+    #[cfg(test)]
     pub(crate) fn ray(angle: f64) -> Self {
-        Self::new((0.0, 0.0), polar(1.0, angle), f64::INFINITY)
+        Self::ray_dir(polar(1.0, angle))
+    }
+
+    pub(crate) fn ray_dir(direction: Point) -> Self {
+        Self::new((0.0, 0.0), direction, f64::INFINITY)
     }
 
     fn new(from: Point, unit: Point, reach: f64) -> Self {
@@ -161,6 +171,23 @@ impl Rect {
             right: self.right.max(other.right),
             bottom: self.bottom.max(other.bottom),
         }
+    }
+
+    /// Distance from the origin to the farthest corner of the box.
+    pub(crate) fn max_radius(&self) -> f64 {
+        self.left
+            .abs()
+            .max(self.right.abs())
+            .hypot(self.top.abs().max(self.bottom.abs()))
+    }
+
+    /// Distance from the origin to the nearest point of the box.
+    #[cfg(test)]
+    pub(crate) fn min_radius(&self) -> f64 {
+        self.left
+            .max(-self.right)
+            .max(0.0)
+            .hypot(self.top.max(-self.bottom).max(0.0))
     }
 }
 

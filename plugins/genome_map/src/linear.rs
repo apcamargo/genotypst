@@ -340,16 +340,16 @@ struct LabelBlock {
 
 impl LabelBlock {
     fn new(request: &LinearRequest, labels: Vec<(usize, MeasuredLabel)>, headroom: f64) -> Self {
-        let (source_indices, labels) = labels.into_iter().unzip();
-        let block = LayoutRequest {
-            label_height_pt: request.label_height_pt + headroom,
+        let (source_indices, labels): (Vec<_>, Vec<_>) = labels.into_iter().unzip();
+        let label_height = request.label_height_pt + headroom;
+        let layout = linear_labels::compute_layout(&LayoutRequest {
+            label_height_pt: label_height,
             label_horizontal_gap_pt: request.label_horizontal_gap_pt,
             label_vertical_gap_pt: request.label_vertical_gap_pt,
             label_line_distance_pt: request.label_line_distance_pt,
             label_track_gap_pt: request.label_track_gap_pt,
-            labels,
-        };
-        let layout = linear_labels::compute_layout(&block);
+            labels: &labels,
+        });
         let depth = if layout.labels.is_empty() {
             0.0
         } else {
@@ -357,9 +357,9 @@ impl LabelBlock {
         };
         Self {
             source_indices,
-            labels: block.labels,
+            labels,
             layout,
-            label_height: block.label_height_pt,
+            label_height,
             headroom,
             depth,
         }
@@ -368,17 +368,20 @@ impl LabelBlock {
     /// Converts the block to page coordinates. `to_page` takes the top and height
     /// of an element within the block and returns its top on the page.
     fn place(
-        &self,
+        self,
         features: &[PlacedFeature],
         to_page: impl Fn(f64, f64) -> f64,
     ) -> Vec<PlacedExternalLabel> {
         self.layout
             .labels
-            .iter()
-            .map(|positioned| {
+            .into_iter()
+            .map(|mut positioned| {
                 let source_index = self.source_indices[positioned.source_index];
                 let label = &self.labels[positioned.source_index];
                 let (line_left, line_width) = feature_line(&features[source_index]);
+                for (top, length) in &mut positioned.leader_segments {
+                    *top = to_page(*top, *length);
+                }
                 PlacedExternalLabel {
                     source_index,
                     left_pt: label.left_pt,
@@ -387,11 +390,7 @@ impl LabelBlock {
                     line_y_pt: to_page(positioned.underline_y_pt, 0.0),
                     line_width_pt: line_width,
                     leader_x_pt: label.gene_center_pt,
-                    leader_segments: positioned
-                        .leader_segments
-                        .iter()
-                        .map(|&(top, length)| (to_page(top, length), length))
-                        .collect(),
+                    leader_segments: positioned.leader_segments,
                 }
             })
             .collect()
@@ -401,14 +400,14 @@ impl LabelBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::feature::InlineText;
+    use crate::feature::{InlineText, Strand};
     use crate::testing::Lcg;
     use crate::tracks::TrackLayout;
 
-    const FORWARD: Option<i8> = Some(1);
-    const REVERSE: Option<i8> = Some(-1);
+    const FORWARD: Option<Strand> = Some(Strand::Forward);
+    const REVERSE: Option<Strand> = Some(Strand::Reverse);
 
-    fn feature(start: u64, end: u64, strand: Option<i8>, label_width: f64) -> Feature {
+    fn feature(start: u64, end: u64, strand: Option<Strand>, label_width: f64) -> Feature {
         Feature {
             start,
             end,
@@ -605,27 +604,32 @@ mod tests {
         }
     }
 
+    fn random_request(random: &mut Lcg, trial: usize) -> LinearRequest {
+        let features: Vec<_> = (0..20)
+            .map(|_| {
+                let start = 1 + random.below(900);
+                let strand = [FORWARD, REVERSE, None][random.below(3) as usize];
+                feature(
+                    start,
+                    start + 5 + random.below(150),
+                    strand,
+                    10.0 + random.below(60) as f64,
+                )
+            })
+            .collect();
+        let mut request = request(features);
+        request.region_end = 1100;
+        if trial.is_multiple_of(2) {
+            request.tracks.layout = TrackLayout::SeparateStrands;
+        }
+        request
+    }
+
     #[test]
     fn labels_never_touch_features() {
         let mut random = Lcg(9);
         for trial in 0..200 {
-            let features: Vec<_> = (0..20)
-                .map(|_| {
-                    let start = 1 + random.below(900);
-                    let strand = [FORWARD, REVERSE, None][random.below(3) as usize];
-                    feature(
-                        start,
-                        start + 5 + random.below(150),
-                        strand,
-                        10.0 + random.below(60) as f64,
-                    )
-                })
-                .collect();
-            let mut request = request(features);
-            request.region_end = 1100;
-            if trial % 2 == 0 {
-                request.tracks.layout = TrackLayout::SeparateStrands;
-            }
+            let request = random_request(&mut random, trial);
             let widths: Vec<f64> = request
                 .features
                 .iter()
@@ -651,24 +655,8 @@ mod tests {
     fn leaders_never_cross_other_features_when_a_side_is_free() {
         let mut random = Lcg(5);
         for trial in 0..200 {
-            let features: Vec<_> = (0..20)
-                .map(|_| {
-                    let start = 1 + random.below(900);
-                    let strand = [FORWARD, REVERSE, None][random.below(3) as usize];
-                    feature(
-                        start,
-                        start + 5 + random.below(150),
-                        strand,
-                        10.0 + random.below(60) as f64,
-                    )
-                })
-                .collect();
-            let mut request = request(features);
-            request.region_end = 1100;
+            let mut request = random_request(&mut random, trial);
             request.label_leader_offset_pt = 1.0;
-            if trial % 2 == 0 {
-                request.tracks.layout = TrackLayout::SeparateStrands;
-            }
             let response = compute_layout(&request).unwrap();
             for label in &response.external_labels {
                 let own = &response.features[label.source_index];

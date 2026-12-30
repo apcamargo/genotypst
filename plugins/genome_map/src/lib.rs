@@ -54,5 +54,5 @@ pub fn layout_circular_map(config: &[u8]) -> Result<Vec<u8>, String> {
 /// # Returns
 /// JSON bytes of genome-map-compatible feature dictionaries or an error string.
 pub fn parse_gff(data: &[u8], config: &[u8]) -> Result<Vec<u8>, String> {
-    gff::parse_gff(data, config)
+    encode(&gff::parse_gff(data, &decode(config)?)?)
 }

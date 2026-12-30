@@ -1,7 +1,8 @@
 //! GFF3 parsing and filtering.
 
-use csv::{ReaderBuilder, StringRecord};
+use crate::feature::Strand;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
@@ -9,7 +10,7 @@ use std::fmt;
 const COLUMN_COUNT: usize = 9;
 
 #[derive(Deserialize)]
-struct ParseGffConfig {
+pub(crate) struct ParseGffConfig {
     #[serde(default)]
     feature_types: Option<Vec<String>>,
     #[serde(default)]
@@ -36,18 +37,12 @@ enum StrandFilter {
     Negative,
 }
 
-struct NormalizedRange {
-    accession: String,
-    start: u64,
-    end: Option<u64>,
-}
-
 #[derive(Serialize)]
 #[cfg_attr(test, derive(Deserialize))]
-struct GenomeMapFeature {
+pub(crate) struct GenomeMapFeature {
     start: u64,
     end: u64,
-    strand: Option<i8>,
+    strand: Option<Strand>,
     label: Option<String>,
     partial: bool,
     accession: String,
@@ -110,42 +105,23 @@ impl RangeFilter {
     }
 }
 
-fn strip_fasta_tail(input: &str) -> &str {
-    let mut offset = 0;
-    for line in input.split_inclusive('\n') {
-        if line.trim_end() == "##FASTA" {
-            return &input[..offset];
-        }
-        offset += line.len();
-    }
-    input
-}
-
 fn build_feature_type_filter(feature_types: &Option<Vec<String>>) -> Option<HashSet<&str>> {
     feature_types
         .as_ref()
         .map(|types| types.iter().map(String::as_str).collect())
 }
 
-fn normalize_range(range: &Option<RangeFilter>) -> Option<NormalizedRange> {
-    range.as_ref().map(|range| NormalizedRange {
-        accession: range.accession.clone(),
-        start: range.start.unwrap_or(1),
-        end: range.end,
-    })
-}
-
 fn selected_intersection(
     start: u64,
     end: u64,
-    range: Option<&NormalizedRange>,
+    range: Option<&RangeFilter>,
     exclude_partial: bool,
 ) -> Option<(u64, u64, bool)> {
     let Some(range) = range else {
         return Some((start, end, false));
     };
 
-    let clipped_start = start.max(range.start);
+    let clipped_start = start.max(range.start.unwrap_or(1));
     let clipped_end = end.min(range.end.unwrap_or(u64::MAX));
     if clipped_start > clipped_end {
         return None;
@@ -158,10 +134,10 @@ fn selected_intersection(
     Some((clipped_start, clipped_end, partial))
 }
 
-fn parse_strand(raw_strand: &str, record_index: usize) -> Result<Option<i8>, String> {
+fn parse_strand(raw_strand: &str, record_index: usize) -> Result<Option<Strand>, String> {
     match raw_strand {
-        "+" => Ok(Some(1)),
-        "-" => Ok(Some(-1)),
+        "+" => Ok(Some(Strand::Forward)),
+        "-" => Ok(Some(Strand::Reverse)),
         "." | "?" => Ok(None),
         _ => Err(format!(
             "Invalid GFF3 strand value '{raw_strand}' in record {record_index}"
@@ -169,11 +145,11 @@ fn parse_strand(raw_strand: &str, record_index: usize) -> Result<Option<i8>, Str
     }
 }
 
-fn matches_strand_filter(strand: Option<i8>, strand_filter: Option<StrandFilter>) -> bool {
+fn matches_strand_filter(strand: Option<Strand>, strand_filter: Option<StrandFilter>) -> bool {
     match strand_filter {
         None => true,
-        Some(StrandFilter::Positive) => strand == Some(1),
-        Some(StrandFilter::Negative) => strand == Some(-1),
+        Some(StrandFilter::Positive) => strand == Some(Strand::Forward),
+        Some(StrandFilter::Negative) => strand == Some(Strand::Reverse),
     }
 }
 
@@ -212,10 +188,13 @@ fn parse_coordinate(raw: &str, record_index: usize, name: &str) -> Result<u64, S
 }
 
 /// Decodes percent escapes. `context` is only formatted when an error is reported.
-fn decode_gff3_percent_escapes(input: &str, context: fmt::Arguments) -> Result<String, String> {
+fn decode_gff3_percent_escapes<'a>(
+    input: &'a str,
+    context: fmt::Arguments,
+) -> Result<Cow<'a, str>, String> {
     let bytes = input.as_bytes();
     if !bytes.contains(&b'%') {
-        return Ok(input.to_string());
+        return Ok(Cow::Borrowed(input));
     }
 
     let mut decoded = Vec::with_capacity(bytes.len());
@@ -241,14 +220,15 @@ fn decode_gff3_percent_escapes(input: &str, context: fmt::Arguments) -> Result<S
     }
 
     String::from_utf8(decoded)
+        .map(Cow::Owned)
         .map_err(|e| format!("Invalid UTF-8 after decoding GFF3 percent escapes in {context}: {e}"))
 }
 
-fn decode_record_field(
-    input: &str,
+fn decode_record_field<'a>(
+    input: &'a str,
     record_index: usize,
     field_name: &str,
-) -> Result<String, String> {
+) -> Result<Cow<'a, str>, String> {
     decode_gff3_percent_escapes(input, format_args!("record {record_index} {field_name}"))
 }
 
@@ -285,13 +265,17 @@ fn parse_attributes(
         let decoded_key = decode_gff3_percent_escapes(
             key,
             format_args!("record {record_index} attribute key '{key}'"),
-        )?;
+        )?
+        .into_owned();
         let entry = attributes.entry(decoded_key).or_default();
         for (value_index, value) in values.split(',').enumerate() {
-            entry.push(decode_gff3_percent_escapes(
-                trim_quotes(value),
-                format_args!("record {record_index} attribute '{key}' value {value_index}"),
-            )?);
+            entry.push(
+                decode_gff3_percent_escapes(
+                    trim_quotes(value),
+                    format_args!("record {record_index} attribute '{key}' value {value_index}"),
+                )?
+                .into_owned(),
+            );
         }
     }
     Ok(attributes)
@@ -309,11 +293,10 @@ fn first_attribute_value(attributes: &BTreeMap<String, Vec<String>>, key: &str) 
 /// Attributes are the most expensive column to parse, so they are only read for
 /// records that pass every filter.
 fn record_to_feature(
-    record: &StringRecord,
+    record: &[&str],
     record_index: usize,
     config: &ParseGffConfig,
     feature_type_filter: Option<&HashSet<&str>>,
-    range_filter: Option<&NormalizedRange>,
 ) -> Result<Option<GenomeMapFeature>, String> {
     if record.len() != COLUMN_COUNT {
         return Err(format!(
@@ -321,23 +304,24 @@ fn record_to_feature(
             record.len()
         ));
     }
-    let start = parse_coordinate(&record[3], record_index, "start")?;
-    let end = parse_coordinate(&record[4], record_index, "end")?;
-    let phase = parse_phase(&record[7], record_index)?;
+    let start = parse_coordinate(record[3], record_index, "start")?;
+    let end = parse_coordinate(record[4], record_index, "end")?;
+    let phase = parse_phase(record[7], record_index)?;
 
-    let accession = decode_record_field(&record[0], record_index, "seqid")?;
-    let feature_type = decode_record_field(&record[2], record_index, "feature type")?;
+    let accession = decode_record_field(record[0], record_index, "seqid")?;
+    let feature_type = decode_record_field(record[2], record_index, "feature type")?;
 
-    if feature_type_filter.is_some_and(|types| !types.contains(feature_type.as_str())) {
+    if feature_type_filter.is_some_and(|types| !types.contains(feature_type.as_ref())) {
         return Ok(None);
     }
 
-    let strand = parse_strand(&record[6], record_index)?;
+    let strand = parse_strand(record[6], record_index)?;
     if !matches_strand_filter(strand, config.strand) {
         return Ok(None);
     }
 
-    if range_filter.is_some_and(|range| range.accession.as_str() != accession.as_str()) {
+    let range_filter = config.range.as_ref();
+    if range_filter.is_some_and(|range| range.accession.as_str() != accession.as_ref()) {
         return Ok(None);
     }
 
@@ -358,9 +342,9 @@ fn record_to_feature(
         return Ok(None);
     };
 
-    let source = decode_record_field(&record[1], record_index, "source")?;
-    let score = parse_score(&record[5], record_index)?;
-    let attributes = parse_attributes(&record[8], record_index)?;
+    let source = decode_record_field(record[1], record_index, "source")?.into_owned();
+    let score = parse_score(record[5], record_index)?;
+    let attributes = parse_attributes(record[8], record_index)?;
     let label = first_attribute_value(&attributes, &config.label_attribute);
 
     let feature = GenomeMapFeature {
@@ -369,8 +353,8 @@ fn record_to_feature(
         strand,
         label,
         partial,
-        accession,
-        feature_type,
+        accession: accession.into_owned(),
+        feature_type: feature_type.into_owned(),
         source,
         score,
         phase,
@@ -384,32 +368,22 @@ fn record_to_feature(
 
 fn parse_records(data: &str, config: &ParseGffConfig) -> Result<Vec<GenomeMapFeature>, String> {
     let feature_type_filter = build_feature_type_filter(&config.feature_types);
-    let normalized_range = normalize_range(&config.range);
-
-    let feature_text = strip_fasta_tail(data);
-    let mut reader = ReaderBuilder::new()
-        .delimiter(b'\t')
-        .has_headers(false)
-        // Quotes are literal in GFF3, and `record_to_feature` checks the columns.
-        .quoting(false)
-        .flexible(true)
-        .comment(Some(b'#'))
-        .from_reader(feature_text.as_bytes());
-    let mut record = StringRecord::new();
+    let mut fields = Vec::with_capacity(COLUMN_COUNT);
     let mut record_index = 1;
     let mut features = Vec::new();
 
-    while reader
-        .read_record(&mut record)
-        .map_err(|e| format!("Failed to parse GFF3 record {record_index}: {e}"))?
-    {
-        if let Some(feature) = record_to_feature(
-            &record,
-            record_index,
-            config,
-            feature_type_filter.as_ref(),
-            normalized_range.as_ref(),
-        )? {
+    for line in data.lines() {
+        if line.trim_end() == "##FASTA" {
+            break;
+        }
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        fields.clear();
+        fields.extend(line.split('\t'));
+        if let Some(feature) =
+            record_to_feature(&fields, record_index, config, feature_type_filter.as_ref())?
+        {
             features.push(feature);
         }
         record_index += 1;
@@ -418,13 +392,14 @@ fn parse_records(data: &str, config: &ParseGffConfig) -> Result<Vec<GenomeMapFea
     Ok(features)
 }
 
-pub fn parse_gff(data: &[u8], config: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn parse_gff(
+    data: &[u8],
+    config: &ParseGffConfig,
+) -> Result<Vec<GenomeMapFeature>, String> {
     let data = std::str::from_utf8(data).map_err(|e| format!("Invalid UTF-8 in GFF3 data: {e}"))?;
-    let config: ParseGffConfig = crate::decode(config)?;
     config.validate()?;
-
-    let features = parse_records(data, &config)?;
-    crate::encode(&features)
+    // Some editors, mostly on Windows, start UTF-8 files with a byte order mark.
+    parse_records(data.strip_prefix('\u{feff}').unwrap_or(data), config)
 }
 
 #[cfg(test)]
@@ -446,7 +421,7 @@ chr2	src	gene	5	15	.	.	.	ID=gene3;locus_tag=Locus3
     }
 
     fn parse_with_config(data: &str, config: Value) -> Vec<GenomeMapFeature> {
-        let bytes = parse_gff(data.as_bytes(), &config_json(config)).unwrap();
+        let bytes = crate::parse_gff(data.as_bytes(), &config_json(config)).unwrap();
         serde_json::from_slice(&bytes).unwrap()
     }
 
@@ -468,12 +443,12 @@ chr2	src	gene	5	15	.	.	.	ID=gene3;locus_tag=Locus3
         assert_eq!(features[0].accession, "chr1");
         assert_eq!(features[0].feature_type, "gene");
         assert_eq!(features[0].label.as_deref(), Some("gene1"));
-        assert_eq!(features[0].strand, Some(1));
+        assert_eq!(features[0].strand, Some(Strand::Forward));
         assert!(!features[0].partial);
         assert_eq!(features[1].score, Some(3.5));
         assert_eq!(features[1].phase, Some(0));
         assert_eq!(features[2].label.as_deref(), Some("gene2"));
-        assert_eq!(features[2].strand, Some(-1));
+        assert_eq!(features[2].strand, Some(Strand::Reverse));
         assert_eq!(features[3].strand, None);
         assert_eq!(
             features[3].attributes.get("tag").unwrap(),
@@ -592,7 +567,7 @@ chr1	src	gene	1	10	.	+	.	ID=gene1;same%5Fkey=a;same_key=b
     #[test]
     fn rejects_unescaped_equals_in_attribute_values() {
         let data = "##gff-version 3\nchr1\tsrc\tgene\t1\t10\t.\t+\t.\tID=gene1;Note=x=y\n";
-        let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+        let error = crate::parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
 
         assert!(error.contains("attribute 'Note' in record 1"), "{error}");
         assert!(error.contains("%3D"), "{error}");
@@ -652,12 +627,12 @@ chr1	src	gene	1	10	.	+	.	ID=gene1;same%5Fkey=a;same_key=b
     #[test]
     fn reports_missing_columns() {
         let data = "##gff-version 3\nchr1\tsrc\tgene\t1\t10\t.\t+\t.\n";
-        let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+        let error = crate::parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
 
         assert!(error.contains("expected 9 columns, found 8"), "{error}");
 
         let data = "chr1\tsrc\tgene\t1\t10\t.\t+\t.\tID=a\nchr1\tsrc\tgene\t1\t10\t.\t+\t.\n";
-        let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+        let error = crate::parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
 
         assert!(error.contains("record 2: expected 9 columns"), "{error}");
     }
@@ -665,7 +640,7 @@ chr1	src	gene	1	10	.	+	.	ID=gene1;same%5Fkey=a;same_key=b
     #[test]
     fn reports_extra_columns() {
         let data = "chr1\tsrc\tgene\t1\t10\t.\t+\t.\tID=a\textra;Note=x\n";
-        let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+        let error = crate::parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
 
         assert!(error.contains("expected 9 columns, found 10"), "{error}");
     }
@@ -730,9 +705,13 @@ chr1	src	gene	1	10	.	+	.	ID=gene1;same%5Fkey=a;same_key=b
         );
 
         assert_eq!(positive.len(), 2);
-        assert!(positive.iter().all(|feature| feature.strand == Some(1)));
+        assert!(
+            positive
+                .iter()
+                .all(|feature| feature.strand == Some(Strand::Forward))
+        );
         assert_eq!(negative.len(), 1);
-        assert_eq!(negative[0].strand, Some(-1));
+        assert_eq!(negative[0].strand, Some(Strand::Reverse));
     }
 
     #[test]
@@ -831,7 +810,7 @@ chr1	src	gene	1	10	.	+	.	ID=gene1;same%5Fkey=a;same_key=b
     #[test]
     fn reports_invalid_strand_values() {
         let data = "##gff-version 3\nchr1\tsrc\tgene\t1\t10\t.\tx\t.\tID=bad\n";
-        let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+        let error = crate::parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
 
         assert!(error.contains("Invalid GFF3 strand value"));
     }
@@ -839,7 +818,7 @@ chr1	src	gene	1	10	.	+	.	ID=gene1;same%5Fkey=a;same_key=b
     #[test]
     fn reports_invalid_coordinates() {
         let data = "##gff-version 3\nchr1\tsrc\tgene\t20\t10\t.\t+\t.\tID=bad\n";
-        let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+        let error = crate::parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
 
         assert!(error.contains("start must be <= end"));
     }
@@ -848,7 +827,8 @@ chr1	src	gene	1	10	.	+	.	ID=gene1;same%5Fkey=a;same_key=b
     fn reports_invalid_percent_escapes_in_attributes() {
         for attributes in ["ID=bad;Note=bad%", "ID=bad;Note=bad%G1"] {
             let data = format!("##gff-version 3\nchr1\tsrc\tgene\t1\t10\t.\t+\t.\t{attributes}\n");
-            let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+            let error =
+                crate::parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
 
             assert!(error.contains("Invalid GFF3 percent escape"));
         }
@@ -862,7 +842,8 @@ chr1	src	gene	1	10	.	+	.	ID=gene1;same%5Fkey=a;same_key=b
             "chr1\tsrc%\tgene\t1\t10\t.\t+\t.\tID=bad\n",
         ] {
             let data = format!("##gff-version 3\n{row}");
-            let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+            let error =
+                crate::parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
 
             assert!(error.contains("Invalid GFF3 percent escape"));
         }
@@ -871,14 +852,14 @@ chr1	src	gene	1	10	.	+	.	ID=gene1;same%5Fkey=a;same_key=b
     #[test]
     fn reports_invalid_utf8_after_attribute_decoding() {
         let data = "##gff-version 3\nchr1\tsrc\tgene\t1\t10\t.\t+\t.\tID=bad;Note=%FF\n";
-        let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+        let error = crate::parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
 
         assert!(error.contains("Invalid UTF-8 after decoding GFF3 percent escapes"));
     }
 
     #[test]
     fn reports_invalid_config_json() {
-        let error = parse_gff(SIMPLE_GFF.as_bytes(), b"{").unwrap_err();
+        let error = crate::parse_gff(SIMPLE_GFF.as_bytes(), b"{").unwrap_err();
 
         assert!(error.contains("Invalid config JSON"));
     }

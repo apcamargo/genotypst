@@ -3,6 +3,7 @@
 //! Positions are measured along the track, so the same test serves straight
 //! features and features that follow a circle.
 
+use crate::feature::Strand;
 use serde::Deserialize;
 
 /// Measurements shared by every inline label of a map.
@@ -24,7 +25,7 @@ pub(crate) struct FeatureSpan {
     pub(crate) left: f64,
     pub(crate) right: f64,
     pub(crate) head: f64,
-    pub(crate) strand: Option<i8>,
+    pub(crate) strand: Option<Strand>,
 }
 
 impl FeatureSpan {
@@ -86,28 +87,28 @@ impl InlineLabelStyle {
         }
 
         let half_stroke = self.stroke_thickness_pt / 2.0;
-        let inset = |strand: i8| {
+        let inset = |strand: Strand| {
             if feature.strand == Some(strand) {
                 feature.head
             } else {
                 half_stroke
             }
         };
-        let body_left = visible.0.max(feature.left + inset(-1));
-        let body_right = visible.1.min(feature.right - inset(1));
+        let body_left = visible.0.max(feature.left + inset(Strand::Reverse));
+        let body_right = visible.1.min(feature.right - inset(Strand::Forward));
         if width + 2.0 * self.x_padding_pt > body_right - body_left {
             return None;
         }
 
-        let half_head = |strand: i8| {
+        let half_head = |strand: Strand| {
             if feature.strand == Some(strand) {
                 feature.head / 2.0
             } else {
                 0.0
             }
         };
-        let center = (visible.0.max(feature.left + half_head(-1))
-            + visible.1.min(feature.right - half_head(1)))
+        let center = (visible.0.max(feature.left + half_head(Strand::Reverse))
+            + visible.1.min(feature.right - half_head(Strand::Forward)))
             / 2.0;
         let (left, right) = (center - width / 2.0, center + width / 2.0);
         if let Some(strand) = feature.strand {
@@ -115,10 +116,9 @@ impl InlineLabelStyle {
             // text. The outline is wider along the slanted edges.
             let slope = 2.0 * feature.head / self.feature_height_pt;
             let clearance = slope * ink_height / 2.0 + half_stroke * (1.0 + slope * slope).sqrt();
-            let distance = if strand == 1 {
-                feature.right - right
-            } else {
-                left - feature.left
+            let distance = match strand {
+                Strand::Forward => feature.right - right,
+                Strand::Reverse => left - feature.left,
             };
             if distance < clearance {
                 return None;
@@ -134,7 +134,7 @@ mod tests {
     use super::*;
 
     /// Tests a feature that covers 10 to 50 pt, with an 8 pt tall label.
-    fn extent(strand: Option<i8>, visible: (f64, f64), width: f64) -> Option<(f64, f64)> {
+    fn extent(strand: Option<Strand>, visible: (f64, f64), width: f64) -> Option<(f64, f64)> {
         let style = InlineLabelStyle {
             feature_height_pt: 12.0,
             stroke_thickness_pt: 1.0,
@@ -163,9 +163,9 @@ mod tests {
             };
             span.inset_at_middle(12.0)
         };
-        assert_eq!(inset(4.0, Some(1)), 0.0);
-        assert_eq!(inset(10.0, Some(1)), 3.0);
-        assert_eq!(inset(10.0, Some(-1)), 3.0);
+        assert_eq!(inset(4.0, Some(Strand::Forward)), 0.0);
+        assert_eq!(inset(10.0, Some(Strand::Forward)), 3.0);
+        assert_eq!(inset(10.0, Some(Strand::Reverse)), 3.0);
         assert_eq!(inset(10.0, None), 0.0);
     }
 
@@ -179,7 +179,7 @@ mod tests {
                         left: 0.0,
                         right: width,
                         head,
-                        strand: Some(1),
+                        strand: Some(Strand::Forward),
                     };
                     let y = span.clearance_at_middle(height, distance);
                     // Distance to points along the upper edge of the outline.
@@ -209,10 +209,19 @@ mod tests {
     fn centers_on_the_body_and_half_of_the_arrowhead() {
         // The arrowhead is 4 pt long.
         let whole = (10.0, 50.0);
-        assert_eq!(extent(Some(1), whole, 20.0), Some((17.0, 41.0)));
-        assert_eq!(extent(Some(-1), whole, 20.0), Some((19.0, 43.0)));
+        assert_eq!(
+            extent(Some(Strand::Forward), whole, 20.0),
+            Some((17.0, 41.0))
+        );
+        assert_eq!(
+            extent(Some(Strand::Reverse), whole, 20.0),
+            Some((19.0, 43.0))
+        );
         // The arrowhead does not matter if it is clipped away.
-        assert_eq!(extent(Some(1), (10.0, 40.0), 10.0), Some((18.0, 32.0)));
+        assert_eq!(
+            extent(Some(Strand::Forward), (10.0, 40.0), 10.0),
+            Some((18.0, 32.0))
+        );
     }
 
     #[test]
@@ -220,11 +229,11 @@ mod tests {
         let fits = |strand, width| extent(strand, (10.0, 50.0), width).is_some();
         assert!(fits(None, 35.0));
         assert!(!fits(None, 35.1));
-        assert!(!fits(Some(-1), 35.0));
+        assert!(!fits(Some(Strand::Reverse), 35.0));
 
         // The body is 35.5 pt long, and the label needs 4 pt of padding.
-        assert!(fits(Some(1), 31.5));
-        assert!(!fits(Some(1), 31.6));
+        assert!(fits(Some(Strand::Forward), 31.5));
+        assert!(!fits(Some(Strand::Forward), 31.6));
     }
 
     #[test]
