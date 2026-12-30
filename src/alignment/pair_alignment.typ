@@ -25,31 +25,37 @@
 
 /// Validates scoring parameters and returns canonical scoring-matrix name.
 ///
-/// - scoring-matrix (str, none): Scoring matrix name.
+/// - scoring-matrix-name (str, none): Scoring matrix name.
 /// - match-score (int, none): Match score.
 /// - mismatch-score (int, none): Mismatch score.
 /// -> str, none (canonical scoring-matrix name when using a matrix)
-#let _validate-scoring-params(scoring-matrix, match-score, mismatch-score) = {
+#let _validate-scoring-params(
+  scoring-matrix-name,
+  match-score,
+  mismatch-score,
+) = {
   // Mutual exclusivity
   assert(
     not (
-      scoring-matrix != none and (match-score != none or mismatch-score != none)
+      scoring-matrix-name != none
+        and (match-score != none or mismatch-score != none)
     ),
-    message: "Cannot use both 'scoring-matrix' and 'match-score'/'mismatch-score' - they are mutually exclusive.",
+    message: "Cannot use both 'scoring-matrix-name' and 'match-score'/'mismatch-score' - they are mutually exclusive.",
   )
 
   // At least one scoring method
   assert(
-    scoring-matrix != none or (match-score != none and mismatch-score != none),
-    message: "Provide either 'scoring-matrix' or both 'match-score' and 'mismatch-score'.",
+    scoring-matrix-name != none
+      or (match-score != none and mismatch-score != none),
+    message: "Provide either 'scoring-matrix-name' or both 'match-score' and 'mismatch-score'.",
   )
 
   // Matrix name resolution (case-insensitive)
-  if scoring-matrix != none {
-    let canonical = _resolve-matrix-name(scoring-matrix)
+  if scoring-matrix-name != none {
+    let canonical = _resolve-matrix-name(scoring-matrix-name)
     assert(
       canonical != none,
-      message: "Unknown scoring matrix: '" + scoring-matrix + "'.",
+      message: "Unknown scoring matrix: '" + scoring-matrix-name + "'.",
     )
     canonical
   }
@@ -129,12 +135,15 @@
     score: wasm-result.alignment_score,
     mode: mode,
     scoring: (
-      scoring-matrix: canonical-scoring-matrix,
+      scoring-matrix-name: canonical-scoring-matrix,
       match-score: match-score,
       mismatch-score: mismatch-score,
       gap-penalty: gap-penalty,
     ),
-    alignments: wasm-result.alignments,
+    alignments: wasm-result.alignments.map(alignment => (
+      seq-1: alignment.seq1,
+      seq-2: alignment.seq2,
+    )),
     traceback-paths: traceback-paths,
     dp-matrix: (
       rows: dp.rows,
@@ -162,9 +171,9 @@
 ///
 /// - seq-1 (str): First sequence to align.
 /// - seq-2 (str): Second sequence to align.
-/// - scoring-matrix (str, none): Scoring matrix name (e.g., "BLOSUM62"). Mutually exclusive with match/mismatch scores (default: none).
-/// - match-score (int, none): Score for matching characters. Required if scoring-matrix is none (default: none).
-/// - mismatch-score (int, none): Score for mismatching characters. Required if scoring-matrix is none (default: none).
+/// - scoring-matrix-name (str, none): Scoring matrix name (e.g., "BLOSUM62"). Mutually exclusive with match/mismatch scores (default: none).
+/// - match-score (int, none): Score for matching characters. Required if scoring-matrix-name is none (default: none).
+/// - mismatch-score (int, none): Score for mismatching characters. Required if scoring-matrix-name is none (default: none).
 /// - gap-penalty (int): Gap penalty (required).
 /// - mode (str): Alignment mode: "global" or "local" (default: "global").
 /// -> dictionary with keys:
@@ -173,13 +182,13 @@
 ///   - score (int): Alignment score.
 ///   - mode (str): Alignment mode.
 ///   - scoring (dictionary): Scoring settings used for the alignment, with:
-///     - scoring-matrix (str, none): Scoring matrix name, if used.
+///     - scoring-matrix-name (str, none): Scoring matrix name, if used.
 ///     - match-score (int, none): Match score, if used.
 ///     - mismatch-score (int, none): Mismatch score, if used.
 ///     - gap-penalty (int): Gap penalty.
 ///   - alignments (array): Alignment dictionaries with keys:
-///     - seq1 (str): First aligned sequence with gaps.
-///     - seq2 (str): Second aligned sequence with gaps.
+///     - seq-1 (str): First aligned sequence with gaps.
+///     - seq-2 (str): Second aligned sequence with gaps.
 ///   - traceback-paths (array): Traceback paths as arrays of `(row, col)`
 ///     coordinates, in end-to-start order.
 ///   - dp-matrix (dictionary): DP matrix data with keys:
@@ -194,7 +203,7 @@
 #let align-seq-pair(
   seq-1,
   seq-2,
-  scoring-matrix: none,
+  scoring-matrix-name: none,
   match-score: none,
   mismatch-score: none,
   gap-penalty: none,
@@ -203,7 +212,7 @@
   let cleaned-seq-1 = _validate-sequence(seq-1, "seq-1")
   let cleaned-seq-2 = _validate-sequence(seq-2, "seq-2")
   let canonical-scoring-matrix = _validate-scoring-params(
-    scoring-matrix,
+    scoring-matrix-name,
     match-score,
     mismatch-score,
   )
@@ -246,7 +255,7 @@
 /// - gap-char (str): Character for gaps.
 /// - match-char (str): Character for matches.
 /// - mismatch-char (str): Character for mismatches.
-/// - hide-unaligned (bool): Whether to hide unaligned characters entirely.
+/// - show-unaligned (bool): Whether to show unaligned characters.
 /// - build-unaligned-mask (bool): Whether to track unaligned cells for optional coloring.
 /// -> dictionary with keys:
 ///   - aligned1 (array): First rendered alignment row as cell contents.
@@ -260,7 +269,7 @@
   gap-char,
   match-char,
   mismatch-char,
-  hide-unaligned,
+  show-unaligned,
   build-unaligned-mask,
 ) = {
   let first-coord = path.at(0)
@@ -269,7 +278,7 @@
   let match-line = ()
   let aligned2 = ()
 
-  if not hide-unaligned {
+  if show-unaligned {
     for i in range(first-coord.row) {
       aligned1.push(seq-1-chars.at(i))
       match-line.push(" ")
@@ -319,7 +328,7 @@
     prev-coord = curr-coord
   }
 
-  if not hide-unaligned {
+  if show-unaligned {
     while seq-1-pos < seq-1-chars.len() {
       aligned1.push(seq-1-chars.at(seq-1-pos))
       match-line.push(" ")
@@ -340,7 +349,7 @@
   let unaligned-mask = if not build-unaligned-mask {
     none
   } else {
-    // Only reachable when `hide-unaligned` is false, so the lead is always the
+    // Only reachable when `show-unaligned` is true, so the lead is always the
     // unaligned prefix the path skipped over.
     let lead = first-coord.row + first-coord.col
     let aligned-count = path.len() - 1
@@ -372,7 +381,7 @@
 /// - gap-char (str): Character to display for gaps (default: "–").
 /// - match-char (str): Character to display for matches (default: "│").
 /// - mismatch-char (str): Character to display for mismatches (default: " ").
-/// - hide-unaligned (bool): Whether to hide unaligned characters entirely (default: false).
+/// - show-unaligned (bool): Whether to show unaligned characters (default: true).
 /// - unaligned-color (color, none): Color for visible unaligned characters (default: none, which uses the default text color).
 /// -> content
 #let render-pair-alignment(
@@ -382,7 +391,7 @@
   gap-char: "–",
   match-char: "│",
   mismatch-char: " ",
-  hide-unaligned: false,
+  show-unaligned: true,
   unaligned-color: none,
 ) = {
   assert(type(seq-1) == str, message: "seq-1 must be a string.")
@@ -393,6 +402,10 @@
 
   assert(seq1-chars.len() > 0, message: "seq-1 cannot be empty.")
   assert(seq2-chars.len() > 0, message: "seq-2 cannot be empty.")
+  assert(
+    type(show-unaligned) == bool,
+    message: "show-unaligned must be a boolean.",
+  )
   assert(type(path) == array, message: "path must be an array.")
   assert(path.len() > 0, message: "path cannot be empty.")
 
@@ -405,7 +418,7 @@
     seq2-chars.len(),
   )
 
-  let build-unaligned-mask = not hide-unaligned and unaligned-color != none
+  let build-unaligned-mask = show-unaligned and unaligned-color != none
 
   let result = _build-alignment-lines(
     seq1-chars,
@@ -414,7 +427,7 @@
     gap-char,
     match-char,
     mismatch-char,
-    hide-unaligned,
+    show-unaligned,
     build-unaligned-mask,
   )
 

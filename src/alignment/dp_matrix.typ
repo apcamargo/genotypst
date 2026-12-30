@@ -540,7 +540,7 @@
 ///   Entries may be any Typst value; individual `none` entries render as empty
 ///   cells (default: none).
 /// - highlights (array): Cell highlights as `(row, col)` or `(row, col, color)` arrays (default: ()).
-/// - highlight-color (color): Default color for highlighted cells (default: light gray).
+/// - highlight-color (color): Default color for highlighted cells (default: medium gray lightened by 75%).
 /// - path (array, none): Traceback path as `(row, col)` arrays, in end-to-start order (default: none).
 /// - path-stroke (stroke, none): Stroke for the traceback path line. `none` hides it (default: 18pt semi-transparent yellow, round caps and joins).
 /// - path-cell-bold (bool): Whether cell values in path cells are rendered in bold (default: true).

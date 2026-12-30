@@ -40,29 +40,29 @@
 
 /// Retrieves the substitution score for a pair of characters.
 ///
-/// Looks up the score for substituting char1 with char2 (or vice versa,
+/// Looks up the score for substituting char-1 with char-2 (or vice versa,
 /// since matrices are symmetric) in the given scoring matrix. Character
 /// lookup is case-insensitive.
 ///
 /// - scoring-matrix (dictionary): A scoring matrix from `get-scoring-matrix`.
-/// - char1 (str): First character (single character).
-/// - char2 (str): Second character (single character).
+/// - char-1 (str): First character (single character).
+/// - char-2 (str): Second character (single character).
 /// -> int, float
-#let get-score-from-matrix(scoring-matrix, char1, char2) = {
-  assert(type(char1) == str, message: "char1 must be a string.")
-  assert(type(char2) == str, message: "char2 must be a string.")
+#let get-score-from-matrix(scoring-matrix, char-1, char-2) = {
+  assert(type(char-1) == str, message: "char-1 must be a string.")
+  assert(type(char-2) == str, message: "char-2 must be a string.")
   assert(
-    char1.len() == 1,
-    message: "char1 must be a single character, got '" + char1 + "'.",
+    char-1.len() == 1,
+    message: "char-1 must be a single character, got '" + char-1 + "'.",
   )
   assert(
-    char2.len() == 1,
-    message: "char2 must be a single character, got '" + char2 + "'.",
+    char-2.len() == 1,
+    message: "char-2 must be a single character, got '" + char-2 + "'.",
   )
 
   // Case-insensitive lookup
-  let c1 = upper(char1)
-  let c2 = upper(char2)
+  let c1 = upper(char-1)
+  let c2 = upper(char-2)
 
   // Find indices in alphabet
   let idx1 = scoring-matrix.alphabet.position(c => c == c1)
@@ -71,7 +71,7 @@
   assert(
     idx1 != none,
     message: "character '"
-      + char1
+      + char-1
       + "' not found in "
       + scoring-matrix.name
       + " alphabet.",
@@ -79,7 +79,7 @@
   assert(
     idx2 != none,
     message: "character '"
-      + char2
+      + char-2
       + "' not found in "
       + scoring-matrix.name
       + " alphabet.",
