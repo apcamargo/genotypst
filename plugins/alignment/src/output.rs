@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn test_dp_matrix_output_format() {
+    fn dp_matrix_is_serialized_as_flat_arrays() {
         let aligner = GlobalAligner::new(ScoringConfig::default());
         let output = dp_matrix_json(aligner.align(b"AC", b"AC").unwrap().matrix);
 
@@ -209,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn test_traceback_paths_format() {
+    fn traceback_paths_are_serialized_as_coordinate_pairs() {
         let aligner = GlobalAligner::new(ScoringConfig::default());
         let result = aligner.align(b"AC", b"AC").unwrap();
 
@@ -229,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn test_dp_matrix_arrays_match_their_cells() {
+    fn dp_matrix_arrays_match_their_cells() {
         // Cover every digit count, both signs, and the values around the switch
         // to general formatting, at each position within a vector.
         let mut scores = vec![0, i32::MIN, i32::MAX];

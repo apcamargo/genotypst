@@ -80,7 +80,7 @@ mod global_tests {
     use crate::matrices::BuiltinMatrix;
 
     #[test]
-    fn test_identical_sequences() {
+    fn identical_sequences_align_without_gaps() {
         let aligner = GlobalAligner::new(ScoringConfig::default());
         let result = aligner.align(b"ACGT", b"ACGT").unwrap();
 
@@ -92,7 +92,7 @@ mod global_tests {
     }
 
     #[test]
-    fn test_simple_alignment_is_case_insensitive() {
+    fn alignment_is_case_insensitive() {
         let aligner = GlobalAligner::new(ScoringConfig::default());
         let result = aligner.align(b"aCgT", b"AcGt").unwrap();
 
@@ -102,7 +102,7 @@ mod global_tests {
     }
 
     #[test]
-    fn test_traceback_preserves_utf8_sequences() {
+    fn traceback_preserves_utf8_sequences() {
         let aligner = GlobalAligner::new(ScoringConfig::default());
         let result = aligner.align("á".as_bytes(), "á".as_bytes()).unwrap();
 
@@ -112,7 +112,7 @@ mod global_tests {
     }
 
     #[test]
-    fn test_with_gaps() {
+    fn sequences_of_different_lengths_align_with_gaps() {
         let aligner = GlobalAligner::new(ScoringConfig::default());
         let result = aligner.align(b"ACGT", b"AGT").unwrap();
 
@@ -125,7 +125,7 @@ mod global_tests {
     }
 
     #[test]
-    fn test_ambiguous_traceback_preserves_branch_order() {
+    fn ambiguous_traceback_preserves_branch_order() {
         let scoring = ScoringConfig::linear(1, -1, 0, 0);
         let aligner = GlobalAligner::new(scoring);
         let result = aligner.align(b"AAA", b"AA").unwrap();
@@ -139,7 +139,7 @@ mod global_tests {
     }
 
     #[test]
-    fn test_empty_sequence() {
+    fn empty_sequences_align_to_gaps_only() {
         let aligner = GlobalAligner::new(ScoringConfig::default());
         let result = aligner.align(b"ACGT", b"").unwrap();
 
@@ -148,7 +148,7 @@ mod global_tests {
     }
 
     #[test]
-    fn test_with_matrix_alignment() {
+    fn related_proteins_score_above_zero_with_a_matrix() {
         let scoring = ScoringConfig::with_matrix(BuiltinMatrix::Blosum62, -2, -2);
         let aligner = GlobalAligner::new(scoring);
         // HEAGAWGHEE vs PAWHEAE
@@ -157,7 +157,7 @@ mod global_tests {
     }
 
     #[test]
-    fn test_pam1_forbidden_alignment() {
+    fn forbidden_substitutions_are_replaced_by_gaps() {
         let scoring =
             ScoringConfig::with_matrix(BuiltinMatrix::from_name("PAM1").unwrap(), -10, -10);
         let aligner = GlobalAligner::new(scoring);
@@ -177,7 +177,7 @@ mod global_tests {
     }
 
     #[test]
-    fn test_invalid_character_alignment() {
+    fn characters_outside_the_matrix_are_rejected() {
         let scoring = ScoringConfig::with_matrix(BuiltinMatrix::Ednafull, -2, -2);
         let aligner = GlobalAligner::new(scoring);
         let result = aligner.align(b"ATGCX", b"ATGC");
@@ -261,7 +261,7 @@ mod local_tests {
     use super::*;
 
     #[test]
-    fn test_identical_sequences() {
+    fn identical_sequences_align_without_gaps() {
         let aligner = LocalAligner::new(ScoringConfig::default());
         let result = aligner.align(b"ACGT", b"ACGT").unwrap();
 
@@ -273,8 +273,7 @@ mod local_tests {
     }
 
     #[test]
-    fn test_local_alignment_finds_best_region() {
-        // Test that local alignment finds the best matching region
+    fn finds_the_best_matching_region() {
         let scoring = ScoringConfig::linear(2, -1, -2, -2);
         let aligner = LocalAligner::new(scoring);
 
@@ -292,7 +291,7 @@ mod local_tests {
     }
 
     #[test]
-    fn test_no_negative_scores() {
+    fn scores_are_never_negative() {
         let aligner = LocalAligner::new(ScoringConfig::default());
         let result = aligner.align(b"ACGT", b"TGCA").unwrap();
 

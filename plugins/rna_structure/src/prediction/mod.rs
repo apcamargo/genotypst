@@ -167,6 +167,16 @@ pub(crate) fn predict(sequence: &[u8], config_bytes: &[u8]) -> Result<Vec<u8>, P
 mod tests {
     use super::*;
 
+    /// Returns a reproducible generator of 31-bit random numbers.
+    fn random_numbers(mut state: u64) -> impl FnMut() -> usize {
+        move || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from(state >> 33).expect("a 31-bit value fits in usize")
+        }
+    }
+
     #[test]
     fn validation_precedes_topology_checks() {
         let options = FoldOptions {
@@ -584,13 +594,7 @@ mod tests {
             },
         ];
 
-        let mut state: u64 = 0x2545_f491_4f6c_dd1d;
-        let mut next = move || {
-            state = state
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            usize::try_from(state >> 33).expect("a 31-bit value fits in usize")
-        };
+        let mut next = random_numbers(0x2545_f491_4f6c_dd1d);
         let mut paired_predictions = 0;
         for _ in 0..50 {
             let length = 20 + next() % 41;
@@ -620,13 +624,7 @@ mod tests {
             model: Model::ViennaRnafold,
             ..base
         };
-        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
-        let mut next = move || {
-            state = state
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            usize::try_from(state >> 33).expect("a 31-bit value fits in usize")
-        };
+        let mut next = random_numbers(0x9e37_79b9_7f4a_7c15);
         for round in 0..36 {
             // Start from the shortest sequences, then exceed several rows, blocks,
             // and the point where cube pruning begins.

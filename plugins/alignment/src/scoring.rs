@@ -142,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn test_blosum62_scoring() {
+    fn blosum62_scores_match_reference_values() {
         let matrix = BuiltinMatrix::Blosum62;
         // A-A: 4, A-R: -1
         assert_eq!(matrix_score(matrix, b'A', b'A').unwrap(), 4);
@@ -152,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn test_ednafull_scoring() {
+    fn ednafull_scores_match_reference_values() {
         let matrix = BuiltinMatrix::Ednafull;
         // A-A: 5, A-T: -4
         assert_eq!(matrix_score(matrix, b'A', b'A').unwrap(), 5);
@@ -162,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn test_pam250_scoring() {
+    fn pam250_scores_match_reference_values() {
         let matrix = BuiltinMatrix::from_name("PAM250").unwrap();
         // A-A: 2, A-R: -2, W-W: 17
         assert_eq!(matrix_score(matrix, b'A', b'A').unwrap(), 2);
@@ -171,7 +171,7 @@ mod tests {
     }
 
     #[test]
-    fn test_pam1_scoring() {
+    fn pam1_scores_match_reference_values() {
         let matrix = BuiltinMatrix::from_name("PAM1").unwrap();
         // A-A: 7
         assert_eq!(matrix_score(matrix, b'A', b'A').unwrap(), 7);
@@ -180,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn test_miqs_scoring() {
+    fn miqs_scores_match_reference_values() {
         let matrix = BuiltinMatrix::from_name("MIQS").unwrap();
         // A-A: 3, W-W: 15, C-C: 12, A-W: -4, N-F: -3, P-K: 0
         assert_eq!(matrix_score(matrix, b'A', b'A').unwrap(), 3);
@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn test_invalid_character_error() {
+    fn characters_outside_the_matrix_are_rejected() {
         let scorer = SubstitutionScorer::Matrix(BuiltinMatrix::Ednafull);
         let SubstitutionScorer::Matrix(matrix) = &scorer else {
             panic!("expected matrix scorer");
@@ -207,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn test_scoring_config_gap_penalty() {
+    fn gap_penalty_grows_linearly_with_length() {
         let config = ScoringConfig::linear(3, -1, -2, -2);
         assert_eq!(config.gap_penalty(0), 0);
         assert_eq!(config.gap_penalty(1), -2);
@@ -215,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn test_affine_gap_not_supported() {
+    fn affine_gaps_are_rejected() {
         let config = ScoringConfig {
             scorer: SubstitutionScorer::Simple {
                 match_score: 1,
