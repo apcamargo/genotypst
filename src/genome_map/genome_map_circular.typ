@@ -29,8 +29,8 @@
   }
   assert(type(config.rotation) == angle, message: "rotation must be an angle.")
   assert(
-    config.label-side in ("outside", "inside", "strand"),
-    message: "label-side must be 'outside', 'inside', or 'strand'.",
+    config.label-side in ("outside", "inside", "auto"),
+    message: "label-side must be 'outside', 'inside', or 'auto'.",
   )
   if config.show-coordinate-axis {
     assert(

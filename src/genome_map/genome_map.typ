@@ -40,7 +40,7 @@
 /// - label-leader-stroke (stroke, none): Stroke for label leader lines and underlines. `none` hides them (default: 0.75pt black, butt caps).
 /// - axis-stroke (stroke, none): Stroke for the coordinate axis and its ticks. `none` hides them (default: 0.75pt black, butt caps). Tick labels always inherit the ambient text color.
 /// - label-size (length): Label font size (default: 0.85em).
-/// - label-horizontal-gap (length): Horizontal spacing between labels (default: 0.8pt).
+/// - label-horizontal-gap (length): Horizontal spacing between labels (default: 1.5pt).
 /// - label-vertical-gap (length): Vertical gap between label levels. Leaders can disappear between levels when it is less than about half the label size (default: 0.8em).
 /// - label-leader-distance (length): Extra horizontal spacing kept between label leaders and nearby labels (default: 0.7pt).
 /// - label-leader-offset (length): Vertical gap between features and their label leaders (default: 4.5pt).
@@ -80,7 +80,7 @@
   label-leader-stroke: _default-axis-stroke,
   axis-stroke: _default-axis-stroke,
   label-size: 0.85em,
-  label-horizontal-gap: 0.8pt,
+  label-horizontal-gap: 1.5pt,
   label-vertical-gap: 0.8em,
   label-leader-distance: 0.7pt,
   label-leader-offset: 4.5pt,
@@ -166,7 +166,7 @@
 /// - track-gap (length): Gap between rings (default: 4pt).
 /// - default-color (color): Default feature fill (default: light gray).
 /// - inline-labels (bool): Whether to draw labels inside their features when they fit with some padding. Plain, bold, italic, and colored text follows the curve of the feature, unless it has smart quotes (default: false).
-/// - label-side (str): Where to draw the other labels. "outside", "inside", or "strand", which places the labels of reverse features inside and all others outside. Labels that do not fit inside are drawn outside (default: "outside").
+/// - label-side (str): Where to draw the other labels. "outside", "inside", or "auto", which draws labels outside and moves some inside where they would be crowded. Labels that do not fit inside are drawn outside (default: "outside").
 /// - label-color (color, auto, none): Feature label color. `none` inherits from the document. `auto` does the same, but switches inline labels to black or white when the document color has too little contrast with the feature. Colors set within a label take precedence (default: none).
 /// - center-label (content, str, none): Content drawn at the center of the map (default: none).
 /// - feature-stroke (stroke, none): Stroke for feature outlines. `none` hides them (default: 0.75pt black, mitered).

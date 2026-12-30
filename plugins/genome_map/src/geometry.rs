@@ -212,6 +212,29 @@ impl RotatedBox {
         }
     }
 
+    /// Returns upright boxes that cover the box closely, one after the other along its
+    /// width.
+    pub(crate) fn cover(&self) -> Vec<Rect> {
+        let (width, height) = (
+            self.rect.right - self.rect.left,
+            self.rect.bottom - self.rect.top,
+        );
+        let count = (width / height).ceil().max(1.0) as usize;
+        let step = width / count as f64;
+        // Extent of each part along the horizontal and vertical axes.
+        let (sin, cos) = (self.sin.abs(), self.cos.abs());
+        let part = Rect::centered(step * cos + height * sin, step * sin + height * cos);
+        (0..count)
+            .map(|index| {
+                let offset = self.rect.left + (index as f64 + 0.5) * step;
+                part.translate((
+                    self.center.0 + offset * self.cos,
+                    self.center.1 + offset * self.sin,
+                ))
+            })
+            .collect()
+    }
+
     /// Returns the fractions of a segment that lie inside the box.
     pub(crate) fn clip(&self, from: Point, to: Point) -> Option<(f64, f64)> {
         let local = |point: Point| {
@@ -246,6 +269,29 @@ mod tests {
         let target = RotatedBox::new((0.0, 0.0), 8.0, 2.0, FRAC_PI_2);
         let (start, end) = target.clip((-8.0, 0.0), (8.0, 0.0)).unwrap();
         assert!((start - 0.4375).abs() < 1e-9 && (end - 0.5625).abs() < 1e-9);
+    }
+
+    #[test]
+    fn upright_boxes_cover_rotated_ones() {
+        for step in 0..16 {
+            let angle = f64::from(step) * 0.4;
+            let (sin, cos) = angle.sin_cos();
+            let cover = RotatedBox::new((30.0, -20.0), 24.0, 7.0, angle).cover();
+            for (x, y) in [
+                (-11.9, -3.4),
+                (-6.0, 3.4),
+                (0.0, 0.0),
+                (5.0, -3.4),
+                (11.9, 3.4),
+            ] {
+                let point = (30.0 + x * cos - y * sin, -20.0 + x * sin + y * cos);
+                let dot = Rect::around(point, point).inflate(1e-3, 1e-3);
+                assert!(cover.iter().any(|rect| rect.intersects(&dot)), "{angle}");
+            }
+        }
+        let upright = RotatedBox::new((0.0, 0.0), 24.0, 8.0, 0.0).cover();
+        assert_eq!(upright.len(), 3);
+        assert_eq!((upright[0].left, upright[2].right), (-12.0, 12.0));
     }
 
     #[test]

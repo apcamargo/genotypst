@@ -8,7 +8,7 @@
 use crate::circular_labels::{
     Effort, ExternalLabel, LabelSpec, Sector, Side, Spacing, Zone, place_labels,
 };
-use crate::feature::{Feature, FeatureLabel, InlineText, LabelSize, Strand, validate_features};
+use crate::feature::{Feature, FeatureLabel, InlineText, LabelSize, validate_features};
 use crate::geometry::{Line, Point, Rect, RotatedBox, distance, half_chord, interpolate, polar};
 use crate::inline::{FeatureSpan, InlineLabelStyle};
 use crate::intervals::{EPSILON_PT, visible_intervals};
@@ -29,13 +29,21 @@ const FALLBACK_RADII: u32 = 12;
 const ACCEPTED_SLACK: f64 = 0.01;
 const WIDTH_TOLERANCE_PT: f64 = 1e-6;
 
+/// Cost of a label inside the rings when the side is automatic, relative to moving it
+/// one level away from the rings. It is high enough that labels only go inside where
+/// they would be crowded outside.
+const INSIDE_COST: f64 = 6.0;
+/// Cost of a label on the opposite side of the requested one. It only happens to
+/// labels that do not fit.
+const WRONG_SIDE_COST: f64 = 1000.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum LabelSide {
     Outside,
     Inside,
-    /// Reverse features are labeled inside, all others outside.
-    Strand,
+    /// Outside, except for the labels that would be too crowded there.
+    Auto,
 }
 
 /// Request from Typst for a complete circular layout.
@@ -146,8 +154,8 @@ struct Frame {
     /// Outer and inner radii of everything drawn on or beside the rings.
     outer_extent: f64,
     inner_extent: f64,
-    /// Outer and inner radii that apply where no feature was moved to an additional
-    /// ring. They match the extents on the side that has the coordinate axis.
+    /// Outer and inner radii of the rings where no feature was moved to an additional
+    /// one, without the coordinate axis.
     outer_edge: f64,
     inner_edge: f64,
 }
@@ -261,10 +269,8 @@ impl<'a> Layout<'a> {
         let mut inner_extent = (innermost - half_stroke).min(backbone_radius - half_backbone);
 
         let main = self.rings.main_range();
-        let mut outer_edge =
-            (outer_radius - main.0 + half_stroke).max(backbone_radius + half_backbone);
-        let mut inner_edge =
-            (outer_radius - main.1 - half_stroke).min(backbone_radius - half_backbone);
+        let outer_edge = (outer_radius - main.0 + half_stroke).max(backbone_radius + half_backbone);
+        let inner_edge = (outer_radius - main.1 - half_stroke).min(backbone_radius - half_backbone);
 
         let axis = request
             .axis
@@ -276,7 +282,6 @@ impl<'a> Layout<'a> {
                     let tick_start = outer_extent + axis.track_gap_pt;
                     let label = tick_start + offset;
                     outer_extent = (label + height / 2.0).hypot(width / 2.0);
-                    outer_edge = outer_extent;
                     (tick_start, tick_start + axis.tick_height_pt, label)
                 } else {
                     let tick_start = inner_extent - axis.track_gap_pt;
@@ -286,7 +291,6 @@ impl<'a> Layout<'a> {
                     let half_width = (width / 2.0).min(clearance);
                     let label = half_chord(clearance, half_width) - height / 2.0;
                     inner_extent = label - height / 2.0;
-                    inner_edge = inner_extent;
                     (tick_start, tick_start - axis.tick_height_pt, label)
                 };
                 AxisRadii {
@@ -387,11 +391,19 @@ impl<'a> Layout<'a> {
                 }
             };
         }
-        // A slightly different radius can make crowded labels take less room.
+        // A slightly different radius can make crowded labels take less room, and so
+        // does the inside of the map.
         let fallback = || {
             let step = (largest - smallest) / f64::from(FALLBACK_RADII);
+            let label_side = match self.request.label_side {
+                LabelSide::Auto => LabelSide::Inside,
+                side => side,
+            };
             (1..FALLBACK_RADII)
-                .map(|index| self.plan(largest - f64::from(index) * step, Effort::Full))
+                .map(|index| {
+                    let radius = largest - f64::from(index) * step;
+                    self.plan_with_side(radius, label_side, Effort::Full)
+                })
                 .find(|plan| plan.bounds.right - plan.bounds.left <= width + WIDTH_TOLERANCE_PT)
         };
         best.map(|(_, plan)| plan).or_else(fallback).ok_or_else(|| {
@@ -422,10 +434,13 @@ impl<'a> Layout<'a> {
     }
 
     fn plan(&self, outer_radius: f64, effort: Effort) -> Plan {
+        self.plan_with_side(outer_radius, self.request.label_side, effort)
+    }
+
+    fn plan_with_side(&self, outer_radius: f64, label_side: LabelSide, effort: Effort) -> Plan {
         let frame = self.frame(outer_radius);
         let mut inline = Vec::new();
-        let mut inside = Vec::new();
-        let mut outside = Vec::new();
+        let mut not_inline = Vec::new();
         for (index, feature) in self.request.features.iter().enumerate() {
             let Some(label) = feature.label else {
                 continue;
@@ -434,30 +449,30 @@ impl<'a> Layout<'a> {
                 inline.push(placed);
                 continue;
             }
-            let is_inside = match self.request.label_side {
-                LabelSide::Outside => false,
-                LabelSide::Inside => true,
-                LabelSide::Strand => feature.strand == Some(Strand::Reverse),
-            };
-            if is_inside { &mut inside } else { &mut outside }.push(index);
+            not_inline.push(index);
         }
 
-        let sectors = self.sectors(&frame, Side::Inside);
-        let (mut external, rejected) =
-            self.place_external(&frame, Side::Inside, sectors, &inside, effort);
-        outside.extend(rejected);
-
-        let outside_sectors = self.sectors(&frame, Side::Outside);
-        let edge = Rect::centered(2.0 * frame.outer_edge, 2.0 * frame.outer_edge);
-        let sector_bounds = outside_sectors
+        let sides = match label_side {
+            LabelSide::Outside => &[Side::Outside][..],
+            LabelSide::Inside | LabelSide::Auto => &[Side::Outside, Side::Inside],
+        };
+        let zones: Vec<_> = sides
             .iter()
+            .map(|&side| self.zone(&frame, label_side, side))
+            .collect();
+        let external = self.place_external(&frame, &zones, &not_inline, effort);
+
+        let edge = match &self.request.axis {
+            Some(axis) if axis.outside => frame.outer_extent,
+            _ => frame.outer_edge,
+        };
+        let edge = Rect::centered(2.0 * edge, 2.0 * edge);
+        let sector_bounds = zones
+            .iter()
+            .filter(|zone| zone.side == Side::Outside)
+            .flat_map(|zone| &zone.sectors)
             .map(|sector| arc_bounds(sector.radius, sector.start, sector.sweep))
             .fold(edge, |bounds, rect| bounds.union(&rect));
-
-        external.extend(
-            self.place_external(&frame, Side::Outside, outside_sectors, &outside, effort)
-                .0,
-        );
 
         // Leaders can bend farther out than labels that were moved aside.
         let bounds = external
@@ -582,60 +597,54 @@ impl<'a> Layout<'a> {
             .is_blocked(index, (middle - margin, middle + margin), edge)
     }
 
-    /// Places labels off the rings. Returns them with the features whose labels do
-    /// not fit.
-    fn place_external(
-        &self,
-        frame: &Frame,
-        side: Side,
-        sectors: Vec<Sector>,
-        features: &[usize],
-        effort: Effort,
-    ) -> (Vec<ExternalLabel>, Vec<usize>) {
-        let request = self.request;
-        let gap = request.label_track_gap_pt;
+    /// Returns the region for labels on one side of the rings.
+    fn zone(&self, frame: &Frame, label_side: LabelSide, side: Side) -> Zone {
+        let gap = self.request.label_track_gap_pt;
         let (edge_radius, obstacle) = match side {
             Side::Outside => (frame.outer_edge, None),
             Side::Inside => {
-                let center = request
+                let center = self
+                    .request
                     .center_label
                     .map(|size| Rect::centered(size.width_pt, size.height_pt).inflate(gap, gap));
                 (frame.inner_edge, center)
             }
         };
-        let zone = Zone {
+        let cost = match (label_side, side) {
+            (LabelSide::Auto, Side::Inside) => INSIDE_COST,
+            (LabelSide::Inside, Side::Outside) => WRONG_SIDE_COST,
+            _ => 0.0,
+        };
+        Zone {
             side,
+            cost,
             edge_radius,
-            sectors,
+            sectors: self.sectors(frame, side),
             label_gap: gap,
             obstacle,
-        };
+            ticks: self.tick_areas(frame, side),
+        }
+    }
+
+    /// Places labels off the rings.
+    fn place_external(
+        &self,
+        frame: &Frame,
+        zones: &[Zone],
+        features: &[usize],
+        effort: Effort,
+    ) -> Vec<ExternalLabel> {
+        let request = self.request;
         let specs: Vec<_> = features
             .iter()
             .filter_map(|&index| Some((index, request.features[index].label?)))
             .map(|(index, label)| {
-                let (inner, outer) = self.ring_radii(frame.outer_radius, index);
-                let radius = (inner + outer) / 2.0;
-                let span = self.feature_span(index, radius);
-                let height = outer - inner;
-                // A leader that crosses other features touches its own one, so that
-                // it is clear where it ends. Others stay out of the ring.
-                let distance = if self.is_leader_blocked(index, side, radius) {
-                    -span.inset_at_middle(height)
-                } else {
-                    span.clearance_at_middle(height, request.label_leader_offset_pt)
-                };
-                let angle = self.angle(request.features[index].span().middle());
-                // Leaders never start beyond the first label level, where they would
-                // turn back toward the rings.
-                let label_radius = zone.label_radius(zone.edge((angle, angle)));
+                let (outer_anchor, inner_anchor) = self.anchors(frame, index);
                 LabelSpec {
                     source_index: index,
-                    angle,
-                    anchor_radius: match side {
-                        Side::Outside => (outer + distance).min(label_radius),
-                        Side::Inside => (inner - distance).max(label_radius),
-                    },
+                    angle: self.angle(request.features[index].span().middle()),
+                    outer_anchor,
+                    inner_anchor,
                     width: label.width_pt,
                     height: request.inline_label_style.ink_height(label.height_pt),
                 }
@@ -646,7 +655,65 @@ impl<'a> Layout<'a> {
             vertical: request.label_vertical_gap_pt,
             line: request.label_line_distance_pt,
         };
-        place_labels(&specs, &zone, spacing, effort)
+        place_labels(&specs, zones, spacing, effort)
+    }
+
+    /// Returns the radii at which the leader of a feature starts outside and inside.
+    fn anchors(&self, frame: &Frame, index: usize) -> (f64, f64) {
+        let (inner, outer) = self.ring_radii(frame.outer_radius, index);
+        let radius = (inner + outer) / 2.0;
+        let span = self.feature_span(index, radius);
+        let height = outer - inner;
+        let distance = |side: Side| {
+            // A leader that crosses other features touches its own one, so that it is
+            // clear where it ends. Others stay out of the ring.
+            if self.is_leader_blocked(index, side, radius) {
+                -span.inset_at_middle(height)
+            } else {
+                span.clearance_at_middle(height, self.request.label_leader_offset_pt)
+            }
+        };
+        (
+            outer + distance(Side::Outside),
+            inner - distance(Side::Inside),
+        )
+    }
+
+    /// Returns the areas of the ticks and tick labels on one side of the rings.
+    fn tick_areas(&self, frame: &Frame, side: Side) -> Vec<Rect> {
+        let (Some(axis), Some(radii)) = (&self.request.axis, frame.axis) else {
+            return Vec::new();
+        };
+        if axis.outside != (side == Side::Outside) {
+            return Vec::new();
+        }
+        let Some(tick_set) = self.tick_set(axis, radii) else {
+            return Vec::new();
+        };
+        let ticks = axis.tick_sets[tick_set].iter();
+        ticks
+            .flat_map(|tick| {
+                let angle = self.tick_angle(tick);
+                let line =
+                    Rect::around(polar(radii.tick_start, angle), polar(radii.tick_end, angle));
+                let label = polar(radii.label, angle);
+                let mut areas =
+                    RotatedBox::new(label, tick.width_pt, tick.height_pt, angle).cover();
+                areas.push(line);
+                areas
+            })
+            .collect()
+    }
+
+    /// Returns the densest tick selection that fits the axis.
+    fn tick_set(&self, axis: &Axis, radii: AxisRadii) -> Option<usize> {
+        let (_, height) = self.axis_tick_size?;
+        self.choose_tick_set(axis, radii.label - height / 2.0)
+    }
+
+    /// Returns the angle of a tick, in the middle of its base.
+    fn tick_angle(&self, tick: &Tick) -> f64 {
+        self.angle(tick.position as f64 - 0.5)
     }
 
     /// Returns the parts of a leader that no tick label or other label covers,
@@ -724,13 +791,12 @@ impl<'a> Layout<'a> {
             .as_ref()
             .zip(frame.axis)
             .and_then(|(axis, radii)| {
-                let (_, height) = self.axis_tick_size?;
-                let tick_set = self.choose_tick_set(axis, radii.label - height / 2.0)?;
+                let tick_set = self.tick_set(axis, radii)?;
                 let line_margin = request.label_line_distance_pt;
                 let ticks = axis.tick_sets[tick_set]
                     .iter()
                     .map(|tick| {
-                        let angle = self.angle(tick.position as f64 - 0.5);
+                        let angle = self.tick_angle(tick);
                         tick_boxes.push(RotatedBox::new(
                             polar(radii.label, angle),
                             tick.width_pt + 2.0 * line_margin,
@@ -785,6 +851,7 @@ impl<'a> Layout<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::feature::Strand;
     use crate::geometry::segments_cross;
     use crate::testing::Lcg;
     use crate::tracks::TrackLayout;
@@ -946,7 +1013,7 @@ mod tests {
                 request.tracks.layout = TrackLayout::SeparateStrands;
             }
             if trial % 3 == 0 {
-                request.label_side = LabelSide::Strand;
+                request.label_side = LabelSide::Auto;
             }
             let plan = fitted(&request);
             assert_features_are_clear(&request, &plan);
@@ -1142,20 +1209,73 @@ mod tests {
         assert!((bounds.left + 10.0).abs() < 1e-9 && (bounds.bottom - 10.0).abs() < 1e-9);
     }
 
+    fn count_inside(plan: &Plan) -> usize {
+        let is_inside = |label: &&ExternalLabel| label.rect.max_radius() < plan.frame.inner_extent;
+        plan.external.iter().filter(is_inside).count()
+    }
+
     #[test]
-    fn strand_side_puts_reverse_labels_inside() {
+    fn automatic_side_puts_labels_inside_only_where_they_are_crowded() {
         let mut request = request(vec![
             feature(2_400, 2_600, FORWARD, 30.0),
             feature(7_400, 7_600, REVERSE, 30.0),
         ]);
-        request.label_side = LabelSide::Strand;
+        request.label_side = LabelSide::Auto;
+        assert_eq!(count_inside(&fitted(&request)), 0);
+
+        request.features = (0..12)
+            .map(|step| feature(1_000 + 40 * step, 1_030 + 40 * step, FORWARD, 30.0))
+            .collect();
         let plan = fitted(&request);
-        let reaches = |index: usize| {
-            let rect = external(&plan, index).rect;
-            rect.left.abs().max(rect.right.abs())
-        };
-        assert!(reaches(0) > plan.frame.outer_extent);
-        assert!(reaches(1) < plan.frame.inner_extent);
+        let inside = count_inside(&plan);
+        assert!((1..12).contains(&inside), "{inside} labels are inside");
+        assert_labels_are_apart(&plan);
+        assert_features_are_clear(&request, &plan);
+    }
+
+    #[test]
+    fn automatic_side_uses_the_inside_to_fit_the_width() {
+        // Long labels at the sides of the map leave no room for the rings.
+        let mut request = request(vec![
+            feature(2_400, 2_600, FORWARD, 140.0),
+            feature(7_400, 7_600, FORWARD, 140.0),
+        ]);
+        request.width_pt = Some(310.0);
+        assert!(Layout::new(&request).fit().is_err());
+        request.label_side = LabelSide::Auto;
+        assert!(count_inside(&fitted(&request)) > 0);
+    }
+
+    #[test]
+    fn labels_use_the_room_between_ticks_on_both_sides() {
+        for is_outside in [true, false] {
+            let mut request = request(vec![feature(2_400, 2_600, FORWARD, 30.0)]);
+            request.label_side = if is_outside {
+                LabelSide::Outside
+            } else {
+                LabelSide::Inside
+            };
+            let tick = |position| Tick {
+                position,
+                width_pt: 20.0,
+                height_pt: 6.0,
+            };
+            request.axis = Some(Axis {
+                outside: is_outside,
+                track_gap_pt: 4.0,
+                tick_height_pt: 4.0,
+                label_gap_pt: 2.0,
+                tick_sets: vec![vec![tick(5_000), tick(10_000)]],
+            });
+            let leader_length = |request: &CircularRequest| {
+                let plan = fitted(request);
+                let [start, _, end] = external(&plan, 0).leader;
+                distance(start, end)
+            };
+            let length = leader_length(&request);
+            request.axis = None;
+            assert!((length - leader_length(&request)).abs() < 0.5, "{length}");
+        }
     }
 
     #[test]

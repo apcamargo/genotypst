@@ -521,7 +521,7 @@ The `render-circular-genome-map` function draws a complete circular molecule, su
 
 - `genome-length` sets the length of the molecule. By default, it is the largest feature coordinate, so the map has no gap after the last feature unless you set it.
 - `inline-labels: true` draws labels inside the features that can hold them. The text follows the curve of the feature.
-- `label-side: "strand"` draws the other labels inside the map for features on the reverse strand and outside it for the rest. Use `"outside"` (the default) or `"inside"` to keep them on one side. Labels that do not fit inside the map are drawn outside.
+- `label-side: "auto"` draws the other labels outside the map and moves some inside where they would be crowded, as with _TRNA_ below. Use `"outside"` (the default) or `"inside"` to keep them on one side. Labels that do not fit inside the map are drawn outside.
 - `center-label` adds content to the center of the map.
 
 ```typ
@@ -545,7 +545,7 @@ The `render-circular-genome-map` function draws a complete circular molecule, su
   genome-length: 16569,
   width: 75%,
   inline-labels: true,
-  label-side: "strand",
+  label-side: "auto",
   show-coordinate-axis: true,
   center-label: [*Human mitochondrion* \ 16,569 bp],
 )
@@ -572,7 +572,7 @@ The `render-circular-genome-map` function draws a complete circular molecule, su
     genome-length: 16569,
     width: 75%,
     inline-labels: true,
-    label-side: "strand",
+    label-side: "auto",
     show-coordinate-axis: true,
     center-label: [*Human mitochondrion* \ 16,569 bp],
   ),
