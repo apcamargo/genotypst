@@ -43,17 +43,17 @@
     return none
   }
 
-  if strand == "positive" or strand == "+" or strand == 1 {
+  if strand == "+" or strand == 1 {
     return "positive"
   }
 
-  if strand == "negative" or strand == "-" or strand == -1 {
+  if strand == "-" or strand == -1 {
     return "negative"
   }
 
   assert(
     false,
-    message: "strand must be none, 'positive', '+', 1, 'negative', '-', or -1.",
+    message: "strand must be 1, -1, '+', '-', or none.",
   )
 }
 
@@ -103,7 +103,7 @@
 /// - data (str): GFF3-formatted feature data.
 /// - feature-types (str, array, none): Feature type or feature types to keep. If none, keeps all feature types (default: none).
 /// - range (array, none): Genomic range to keep as `(accession, start, end)`. `start` and `end` may be none (default: none).
-/// - strand (str, int, none): Strand to keep: "positive", "+", 1, "negative", "-", or -1. If none, keeps all strands (default: none).
+/// - strand (str, int, none): Strand to keep: 1, -1, "+", or "-". If none, keeps all strands (default: none).
 /// - exclude-partial (bool): Whether to omit features that would be clipped by a range (default: false).
 /// - label-attribute (str): Attribute key used for feature labels. Features without this attribute have no label (default: "ID").
 /// -> array of dictionaries with keys:

@@ -29,14 +29,14 @@
 /// -> dictionary
 #let _encode-shared-payload(payload) = (
   tracks: (
-    layout: payload.layout,
+    layout: payload.strand-layout,
     resolve_overlaps: payload.resolve-overlaps,
     max_overlap: payload.max-overlap / 100%,
     gap_pt: payload.track-gap / 1pt,
   ),
   head_length_pt: payload.head-length / 1pt,
   inline_label_style: (
-    feature_height_pt: payload.inline-label-style.gene-height / 1pt,
+    feature_height_pt: payload.inline-label-style.feature-height / 1pt,
     stroke_thickness_pt: payload.inline-label-style.stroke-thickness / 1pt,
     overshoot_above_pt: payload.inline-label-style.overshoot.above / 1pt,
     overshoot_below_pt: payload.inline-label-style.overshoot.below / 1pt,
@@ -47,13 +47,13 @@
   label_leader_offset_pt: payload.label-leader-offset / 1pt,
   label_horizontal_gap_pt: payload.label-horizontal-gap / 1pt,
   label_vertical_gap_pt: payload.label-vertical-gap / 1pt,
-  label_line_distance_pt: payload.label-line-distance / 1pt,
-  features: payload.genes.map(gene => (
-    start: gene.start,
-    end: gene.end,
-    strand: gene.strand,
-    label: if gene.label != none {
-      (.._encode-size(gene.label), inline: gene.label.inline)
+  label_line_distance_pt: payload.label-leader-distance / 1pt,
+  features: payload.features.map(feature => (
+    start: feature.start,
+    end: feature.end,
+    strand: feature.strand,
+    label: if feature.label != none {
+      (.._encode-size(feature.label), inline: feature.label.inline)
     } else {
       none
     },
@@ -64,11 +64,11 @@
 ///
 /// Lengths in the result are relative to the top-left corner of the map.
 ///
-/// - payload (dictionary): Validated options, genes, and measured sizes.
+/// - payload (dictionary): Validated options, features, and measured sizes.
 /// -> dictionary with keys:
 ///   - height (length): Height of the tracks and their labels.
 ///   - backbone-y (length): Vertical position of the backbone.
-///   - genes (array): Dictionaries with `left`, `top`, `width`, and `head`
+///   - features (array): Dictionaries with `left`, `top`, `width`, and `head`
 ///     lengths, in input order.
 ///   - inline-labels (array): Dictionaries with `source-index` (int), `left`,
 ///     and `top`.
@@ -91,7 +91,7 @@
   (
     height: response.height_pt * 1pt,
     backbone-y: response.backbone_y_pt * 1pt,
-    genes: response.features.map(feature => (
+    features: response.features.map(feature => (
       left: feature.left_pt * 1pt,
       top: feature.top_pt * 1pt,
       width: feature.width_pt * 1pt,
@@ -123,12 +123,12 @@
 /// Lengths in the result are relative to the top-left corner of the map. Angles
 /// are clockwise from 12 o'clock.
 ///
-/// - payload (dictionary): Validated options, genes, and measured sizes.
+/// - payload (dictionary): Validated options, features, and measured sizes.
 /// -> dictionary with keys:
 ///   - width, height (length): Size of the map.
 ///   - center (dictionary): Center of the rings, with `x` and `y` lengths.
 ///   - backbone-radius (length): Radius of the backbone.
-///   - genes (array): Dictionaries with `inner-radius`, `outer-radius`, and
+///   - features (array): Dictionaries with `inner-radius`, `outer-radius`, and
 ///     the angles `start`, `end`, and `head`, in input order.
 ///   - inline-labels (array): Dictionaries with `source-index` (int), `radius`,
 ///     `angle`, and `flipped` (bool).
@@ -172,7 +172,7 @@
     height: response.height_pt * 1pt,
     center: (x: response.center_x_pt * 1pt, y: response.center_y_pt * 1pt),
     backbone-radius: response.backbone_radius_pt * 1pt,
-    genes: response.features.map(feature => (
+    features: response.features.map(feature => (
       inner-radius: feature.inner_radius_pt * 1pt,
       outer-radius: feature.outer_radius_pt * 1pt,
       start: feature.start_rad * 1rad,

@@ -430,7 +430,7 @@ By default, all features share one track. If two of them overlap by more than 12
 
 - `max-overlap` changes the 12.5% limit. With `0%`, features on the same track never overlap.
 - `resolve-overlaps: false` keeps overlapping features on the same track and draws them over each other.
-- `layout: "separate-strands"` draws forward features above the backbone and reverse features below it. Overlaps add tracks on each side.
+- `strand-layout: "separate-strands"` draws forward features above the backbone and reverse features below it. Overlaps add tracks on each side.
 - `track-gap` sets the gap between tracks.
 
 In the F plasmid region, _finP_ and _traJ_ overlap by 9% of _finP_, so they share a track by default. The first map below separates them with `max-overlap: 0%`. The second one has a track for each strand. Features that sit below others have their labels below the tracks.
@@ -445,7 +445,7 @@ In the F plasmid region, _finP_ and _traJ_ overlap by 9% of _finP_, so they shar
 
 #render-linear-genome-map(
   f_plasmid_locus,
-  layout: "separate-strands",
+  strand-layout: "separate-strands",
   show-coordinate-axis: true,
   unit: "bp",
 )
@@ -462,7 +462,7 @@ In the F plasmid region, _finP_ and _traJ_ overlap by 9% of _finP_, so they shar
     v(1em)
     render-linear-genome-map(
       f_plasmid_locus,
-      layout: "separate-strands",
+      strand-layout: "separate-strands",
       show-coordinate-axis: true,
       unit: "bp",
     )
@@ -581,9 +581,9 @@ The `render-circular-genome-map` function draws a complete circular molecule, su
   kind: image,
 )
 
-Overlaps are resolved as in linear maps, with rings instead of tracks. Features on the forward strand move outward and features on the reverse strand move inward. That is why _ATP8_ sits outside _ATP6_ in the map above. The `layout`, `resolve-overlaps`, `max-overlap`, and `track-gap` parameters work the same way. In the example below:
+Overlaps are resolved as in linear maps, with rings instead of tracks. Features on the forward strand move outward and features on the reverse strand move inward. That is why _ATP8_ sits outside _ATP6_ in the map above. The `strand-layout`, `resolve-overlaps`, `max-overlap`, and `track-gap` parameters work the same way. In the example below:
 
-- `layout: "separate-strands"` draws forward features outside the backbone and reverse features inside it.
+- `strand-layout: "separate-strands"` draws forward features outside the backbone and reverse features inside it.
 - `rotation` turns the map clockwise. Without rotation, the first position is at the top.
 - `show-scale-bar: true` draws a scale bar below the map. Its length is measured along the backbone, so the same distance looks longer on outer rings and shorter on inner ones.
 
@@ -601,7 +601,7 @@ Overlaps are resolved as in linear maps, with rings instead of tracks. Features 
   f_plasmid,
   genome-length: 99159,
   width: 80%,
-  layout: "separate-strands",
+  strand-layout: "separate-strands",
   rotation: 90deg,
   label-size: 0.75em,
   show-coordinate-axis: true,
@@ -625,7 +625,7 @@ Overlaps are resolved as in linear maps, with rings instead of tracks. Features 
     f_plasmid,
     genome-length: 99159,
     width: 80%,
-    layout: "separate-strands",
+    strand-layout: "separate-strands",
     rotation: 90deg,
     label-size: 0.75em,
     show-coordinate-axis: true,

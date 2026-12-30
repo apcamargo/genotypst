@@ -9,7 +9,7 @@
 #import "./genome_map_common.typ": (
   _build-shared-layout-payload, _draw-external-label, _draw-map-scale-bar,
   _inline-label-fill, _label-reference-text, _make-cap-height-label,
-  _measure-labels, _normalize-genes, _prepare-scale-bar,
+  _measure-labels, _normalize-features, _prepare-scale-bar,
   _resolve-shared-lengths, _validate-shared-config,
 )
 
@@ -19,12 +19,12 @@
 
 /// Resolves the region shown by a linear map.
 ///
-/// - genes (array): Normalized gene dictionaries.
+/// - features (array): Normalized feature dictionaries.
 /// - start (int, auto): Requested region start.
 /// - end (int, auto): Requested region end.
 /// -> dictionary with inclusive `start` and `end` coordinates and the `span`
 ///   between them
-#let _resolve-region(genes, start, end) = {
+#let _resolve-region(features, start, end) = {
   assert(start != none, message: "start must be auto or an integer >= 1.")
   assert(end != none, message: "end must be auto or an integer >= 1.")
   _validate-interval(
@@ -33,12 +33,12 @@
     min: 1,
   )
   let region-start = if start == auto {
-    calc.min(..genes.map(gene => gene.start))
+    calc.min(..features.map(feature => feature.start))
   } else {
     start
   }
   let region-end = if end == auto {
-    calc.max(..genes.map(gene => gene.end))
+    calc.max(..features.map(feature => feature.end))
   } else {
     end
   }
@@ -47,38 +47,43 @@
   (start: region-start, end: region-end, span: span)
 }
 
-/// Draws a gene as an arrow or block.
+/// Draws a feature as an arrow or block.
 ///
-/// - gene (dictionary): Normalized gene dictionary.
+/// - feature (dictionary): Normalized feature dictionary.
 /// - geometry (dictionary): Position and size resolved by the layout.
-/// - gene-height (length): Height of gene arrows/blocks.
-/// - gene-stroke (stroke, none): Stroke styling for genes.
+/// - feature-height (length): Height of feature arrows/blocks.
+/// - feature-stroke (stroke, none): Stroke styling for features.
 /// -> content
-#let _draw-linear-gene(gene, geometry, gene-height, gene-stroke) = {
-  let (left: gene-left, top: gene-top, width: gene-width, head) = geometry
+#let _draw-linear-feature(feature, geometry, feature-height, feature-stroke) = {
+  let (
+    left: feature-left,
+    top: feature-top,
+    width: feature-width,
+    head,
+  ) = geometry
   // The tail is the flat end, and the shoulder is where the arrowhead starts.
-  let (tail, tip) = if gene.strand == -1 {
-    (gene-width, 0pt)
+  let (tail, tip) = if feature.strand == -1 {
+    (feature-width, 0pt)
   } else {
-    (0pt, gene-width)
+    (0pt, feature-width)
   }
-  let shoulder = if gene.strand == none {
+  let shoulder = if feature.strand == none {
     tip
   } else {
-    tip - gene.strand * head
+    tip - feature.strand * head
   }
   let has-body = shoulder != tail
   let points = (
     (tail, 0pt),
     ..if has-body { ((shoulder, 0pt),) },
-    ..if gene.strand != none { ((tip, gene-height / 2),) },
-    ..if has-body { ((shoulder, gene-height),) },
-    (tail, gene-height),
+    ..if feature.strand != none { ((tip, feature-height / 2),) },
+    ..if has-body { ((shoulder, feature-height),) },
+    (tail, feature-height),
   )
 
-  place(top + left, dx: gene-left, dy: gene-top, polygon(
-    fill: gene.color,
-    stroke: gene-stroke,
+  place(top + left, dx: feature-left, dy: feature-top, polygon(
+    fill: feature.color,
+    stroke: feature-stroke,
     ..points,
   ))
 }
@@ -88,28 +93,33 @@
 /// Must be called in context.
 ///
 /// - plan (dictionary): Layout from `_genome-map-layout-linear`.
-/// - genes (array): Normalized gene dictionaries.
+/// - features (array): Normalized feature dictionaries.
 /// - labels (array): Label records from `_measure-labels`.
 /// - width (length): Map width.
 /// - config (dictionary): Arguments with lengths from `_resolve-shared-lengths`.
 /// -> content
-#let _draw-linear-tracks(plan, genes, labels, width, config) = {
+#let _draw-linear-tracks(plan, features, labels, width, config) = {
   _draw-horizontal-segment(
     0pt,
     plan.backbone-y,
     width,
     config.backbone-stroke,
   )
-  for (gene, geometry) in genes.zip(plan.genes) {
-    _draw-linear-gene(gene, geometry, config.gene-height, config.gene-stroke)
+  for (feature, geometry) in features.zip(plan.features) {
+    _draw-linear-feature(
+      feature,
+      geometry,
+      config.feature-height,
+      config.feature-stroke,
+    )
   }
 
-  // Labels are drawn after every gene so none is covered.
+  // Labels are drawn after every feature so none is covered.
   for label in plan.inline-labels {
     place(top + left, dx: label.left, dy: label.top, _make-cap-height-label(
       labels.at(label.source-index).body,
       _inline-label-fill(
-        genes.at(label.source-index).color,
+        features.at(label.source-index).color,
         config.label-color,
       ),
       config.label-size,
@@ -121,14 +131,14 @@
       label.line-left,
       label.line-y,
       label.line-width,
-      config.label-stroke,
+      config.label-leader-stroke,
     )
     for segment in label.leader-segments {
       _draw-vertical-segment(
         label.leader-x,
         segment.top,
         segment.length,
-        config.label-stroke,
+        config.label-leader-stroke,
       )
     }
     _draw-external-label(
@@ -147,16 +157,16 @@
 #let _render-linear-map(config) = {
   _validate-shared-config(config)
   if config.backbone-stroke == auto {
-    config.backbone-stroke = config.gene-stroke
+    config.backbone-stroke = config.feature-stroke
   }
-  let genes = _normalize-genes(config.genes, config.default-color)
-  let region = _resolve-region(genes, config.start, config.end)
+  let features = _normalize-features(config.features, config.default-color)
+  let region = _resolve-region(features, config.start, config.end)
 
   context {
     let config = _resolve-shared-lengths(config)
     block(width: config.width, layout(size => {
       let labels = _measure-labels(
-        genes,
+        features,
         config.inline-labels,
         config.label-size,
       )
@@ -167,11 +177,11 @@
       }
       let payload = _build-shared-layout-payload(
         config,
-        genes,
+        features,
         labels,
         _resolve-stroke-thickness(
-          config.gene-stroke,
-          "gene-stroke",
+          config.feature-stroke,
+          "feature-stroke",
           polygon.stroke,
         ),
       )
@@ -228,7 +238,7 @@
       box(width: map-width, height: total-height, {
         _draw-linear-tracks(
           plan,
-          genes,
+          features,
           labels,
           map-width,
           config,

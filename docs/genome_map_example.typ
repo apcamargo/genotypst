@@ -29,8 +29,12 @@
     locus,
     show-coordinate-axis: true,
     width: 100%,
-    gene-stroke: stroke(thickness: 1pt, paint: text-color, join: "miter"),
-    label-stroke: stroke(thickness: 1pt, paint: text-color, cap: "round"),
+    feature-stroke: stroke(thickness: 1pt, paint: text-color, join: "miter"),
+    label-leader-stroke: stroke(
+      thickness: 1pt,
+      paint: text-color,
+      cap: "round",
+    ),
     axis-stroke: stroke(thickness: 1pt, paint: text-color, cap: "round"),
   ),
   render-circular-genome-map(
@@ -38,8 +42,12 @@
     genome-length: 5550,
     show-coordinate-axis: true,
     width: 100%,
-    gene-stroke: stroke(thickness: 1pt, paint: text-color, join: "miter"),
-    label-stroke: stroke(thickness: 1pt, paint: text-color, cap: "round"),
+    feature-stroke: stroke(thickness: 1pt, paint: text-color, join: "miter"),
+    label-leader-stroke: stroke(
+      thickness: 1pt,
+      paint: text-color,
+      cap: "round",
+    ),
     axis-stroke: stroke(thickness: 1pt, paint: text-color, cap: "round"),
   ),
 )

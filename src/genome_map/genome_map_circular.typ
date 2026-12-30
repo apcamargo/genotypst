@@ -8,8 +8,9 @@
 #import "./genome_map_backend.typ": _genome-map-layout-circular
 #import "./genome_map_common.typ": (
   _build-shared-layout-payload, _draw-external-label, _draw-map-scale-bar,
-  _inline-label-fill, _make-cap-height-label, _measure-labels, _normalize-genes,
-  _prepare-scale-bar, _resolve-shared-lengths, _validate-shared-config,
+  _inline-label-fill, _make-cap-height-label, _measure-labels,
+  _normalize-features, _prepare-scale-bar, _resolve-shared-lengths,
+  _validate-shared-config,
 )
 
 /// Validates the arguments of `render-circular-genome-map` that can be checked
@@ -39,41 +40,44 @@
   }
 }
 
-/// Resolves the molecule length and the genes that cross its origin.
+/// Resolves the molecule length and the features that cross its origin.
 ///
-/// - genes (array): Normalized genes with coordinates in their original order.
+/// - features (array): Normalized features with coordinates in their original order.
 /// - genome-length (int, auto): Requested molecule length.
 /// -> dictionary with keys:
 ///   - genome-length (int): Molecule length.
-///   - genes (array): Genes whose `end` is never below `start`. It exceeds the
-///     molecule length when the gene crosses the origin.
-#let _resolve-circular-coordinates(genes, genome-length) = {
+///   - features (array): Features whose `end` is never below `start`. It exceeds the
+///     molecule length when the feature crosses the origin.
+#let _resolve-circular-coordinates(features, genome-length) = {
   let resolved-length = if genome-length == auto {
-    calc.max(..genes.map(gene => calc.max(gene.start, gene.end)))
+    calc.max(..features.map(feature => calc.max(feature.start, feature.end)))
   } else {
     genome-length
   }
-  let genes = genes.map(gene => {
-    let end = gene.end + if gene.start > gene.end { resolved-length } else { 0 }
+  let features = features.map(feature => {
+    let end = (
+      feature.end
+        + if feature.start > feature.end { resolved-length } else { 0 }
+    )
     if (
-      gene.start > resolved-length or end - gene.start >= resolved-length
+      feature.start > resolved-length or end - feature.start >= resolved-length
     ) {
       assert(
         false,
         message: (
-          "gene "
-            + str(gene.start)
+          "feature "
+            + str(feature.start)
             + "-"
-            + str(gene.end)
+            + str(feature.end)
             + " does not fit a genome of length "
             + str(resolved-length)
             + "."
         ),
       )
     }
-    (..gene, end: end)
+    (..feature, end: end)
   })
-  (genome-length: resolved-length, genes: genes)
+  (genome-length: resolved-length, features: features)
 }
 
 /// Builds the measured tick selections offered to the layout.
@@ -136,18 +140,20 @@
   })
 }
 
-/// Draws a gene as an arc-shaped arrow or block.
+/// Draws a feature as an arc-shaped arrow or block.
 ///
-/// - gene (dictionary): Normalized gene dictionary.
+/// - feature (dictionary): Normalized feature dictionary.
 /// - geometry (dictionary): Radii and angles resolved by the layout.
 /// - center (dictionary): Map center, with `x` and `y` lengths.
-/// - gene-stroke (stroke, none): Stroke styling for genes.
+/// - feature-stroke (stroke, none): Stroke styling for features.
 /// -> content
-#let _draw-circular-gene(gene, geometry, center, gene-stroke) = {
+#let _draw-circular-feature(feature, geometry, center, feature-stroke) = {
   let (inner-radius, outer-radius, start, end, head) = geometry
   let point = _polar-point.with(center)
   let arc = _arc-segments.with(center)
-  let components = if gene.strand == none and end - start >= 360deg - 1e-9deg {
+  let components = if (
+    feature.strand == none and end - start >= 360deg - 1e-9deg
+  ) {
     (
       curve.move(point(outer-radius, start)),
       ..arc(outer-radius, start, end),
@@ -158,21 +164,21 @@
     )
   } else {
     // The tail is the flat end, and the shoulder is where the arrowhead starts.
-    let (tail, tip) = if gene.strand == -1 {
+    let (tail, tip) = if feature.strand == -1 {
       (end, start)
     } else {
       (start, end)
     }
-    let shoulder = if gene.strand == none {
+    let shoulder = if feature.strand == none {
       tip
     } else {
-      tip - gene.strand * head
+      tip - feature.strand * head
     }
     let has-body = calc.abs((shoulder - tail) / 1rad) > 1e-9
     (
       curve.move(point(outer-radius, tail)),
       ..if has-body { arc(outer-radius, tail, shoulder) },
-      ..if gene.strand != none {
+      ..if feature.strand != none {
         (curve.line(point((inner-radius + outer-radius) / 2, tip)),)
       },
       curve.line(point(inner-radius, shoulder)),
@@ -181,9 +187,9 @@
     )
   }
   place(top + left, curve(
-    fill: gene.color,
+    fill: feature.color,
     fill-rule: "even-odd",
-    stroke: gene-stroke,
+    stroke: feature-stroke,
     ..components,
   ))
 }
@@ -210,7 +216,7 @@
   )
 }
 
-/// Draws a label inside its gene, following the curve when possible.
+/// Draws a label inside its feature, following the curve when possible.
 ///
 /// Must be called in context.
 ///
@@ -256,7 +262,7 @@
 /// Must be called in context.
 ///
 /// - plan (dictionary): Layout from `_genome-map-layout-circular`.
-/// - genes (array): Normalized gene dictionaries.
+/// - features (array): Normalized feature dictionaries.
 /// - labels (array): Label records from `_measure-labels`.
 /// - tick-sets (array): Tick selections from `_build-circular-tick-sets`.
 /// - center-label (dictionary, none): Center `body` with its measured size.
@@ -264,7 +270,7 @@
 /// -> content
 #let _draw-circular-map(
   plan,
-  genes,
+  features,
   labels,
   tick-sets,
   center-label,
@@ -284,17 +290,17 @@
     )
   }
 
-  for (gene, geometry) in genes.zip(plan.genes) {
-    _draw-circular-gene(gene, geometry, center, config.gene-stroke)
+  for (feature, geometry) in features.zip(plan.features) {
+    _draw-circular-feature(feature, geometry, center, config.feature-stroke)
   }
 
-  // Labels are drawn after every gene so none is covered.
+  // Labels are drawn after every feature so none is covered.
   for label in plan.inline-labels {
-    let gene = genes.at(label.source-index)
+    let feature = features.at(label.source-index)
     _draw-circular-inline-label(
       label,
       labels.at(label.source-index),
-      _inline-label-fill(gene.color, config.label-color),
+      _inline-label-fill(feature.color, config.label-color),
       config.label-size,
       center,
     )
@@ -324,7 +330,7 @@
       let (first, ..rest) = path
       place(top + left, curve(
         fill: none,
-        stroke: config.label-stroke,
+        stroke: config.label-leader-stroke,
         curve.move((first.x, first.y)),
         ..rest.map(point => curve.line((point.x, point.y))),
       ))
@@ -355,11 +361,11 @@
 #let _render-circular-map(config) = {
   _validate-circular-config(config)
   if config.backbone-stroke == auto {
-    config.backbone-stroke = config.gene-stroke
+    config.backbone-stroke = config.feature-stroke
   }
-  let (genome-length, genes) = _resolve-circular-coordinates(
-    _normalize-genes(
-      config.genes,
+  let (genome-length, features) = _resolve-circular-coordinates(
+    _normalize-features(
+      config.features,
       config.default-color,
       sort-coordinates: false,
     ),
@@ -370,7 +376,7 @@
     let config = _resolve-shared-lengths(config)
     block(width: config.width, layout(size => {
       let labels = _measure-labels(
-        genes,
+        features,
         config.inline-labels,
         config.label-size,
         curved: true,
@@ -394,11 +400,11 @@
       let plan = _genome-map-layout-circular((
         .._build-shared-layout-payload(
           config,
-          genes,
+          features,
           labels,
           _resolve-stroke-thickness(
-            config.gene-stroke,
-            "gene-stroke",
+            config.feature-stroke,
+            "feature-stroke",
             curve.stroke,
           ),
         ),
@@ -445,7 +451,7 @@
       box(width: plan.width, height: total-height, {
         _draw-circular-map(
           plan,
-          genes,
+          features,
           labels,
           tick-sets,
           center-label,

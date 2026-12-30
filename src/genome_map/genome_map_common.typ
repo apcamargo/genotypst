@@ -12,10 +12,10 @@
 /// one height whether or not they have ascenders or descenders
 #let _label-reference-text = "pjfI"
 
-/// Minimum horizontal space between an inline label and the gene outline
+/// Minimum horizontal space between an inline label and the feature outline
 #let _inline-label-x-padding = 2pt
 
-/// Minimum vertical space between an inline label and the gene outline
+/// Minimum vertical space between an inline label and the feature outline
 #let _inline-label-y-padding = 0.75pt
 
 /// Validates the arguments shared by linear and circular maps that can be checked
@@ -25,8 +25,8 @@
 /// -> none
 #let _validate-shared-config(config) = {
   assert(
-    config.layout in ("middle", "separate-strands"),
-    message: "layout must be 'middle' or 'separate-strands'.",
+    config.strand-layout in ("middle", "separate-strands"),
+    message: "strand-layout must be 'middle' or 'separate-strands'.",
   )
   assert(
     type(config.max-overlap) == ratio
@@ -69,9 +69,9 @@
     _render-width-is-valid(config.width),
     message: "width must be auto or a positive length, ratio, or relative width.",
   )
-  config.gene-height = _assert-length(
-    config.gene-height,
-    "gene-height must be positive.",
+  config.feature-height = _assert-length(
+    config.feature-height,
+    "feature-height must be positive.",
     positive: true,
   )
   if config.head-length != auto {
@@ -101,9 +101,9 @@
     config.label-vertical-gap,
     "label-vertical-gap must be non-negative.",
   )
-  config.label-line-distance = _assert-length(
-    config.label-line-distance,
-    "label-line-distance must be non-negative.",
+  config.label-leader-distance = _assert-length(
+    config.label-leader-distance,
+    "label-leader-distance must be non-negative.",
   )
   config.label-leader-offset = _assert-length(
     config.label-leader-offset,
@@ -164,42 +164,51 @@
     )
   }
   let _ = _resolve-stroke-thickness(
-    config.label-stroke,
-    "label-stroke",
+    config.label-leader-stroke,
+    "label-leader-stroke",
     line.stroke,
   )
   config
 }
 
-/// Normalizes gene dictionaries and applies defaults.
+/// Normalizes feature dictionaries and applies defaults.
 ///
-/// - genes (array): Array of gene dictionaries (strand may be 1, -1, "+", or "-").
-/// - default-color (color): Default fill color for genes.
+/// - features (array): Array of feature dictionaries (strand may be 1, -1, "+", or "-").
+/// - default-color (color): Default fill color for features.
 /// - sort-coordinates (bool): Whether to swap coordinates given in descending
-///   order. Circular maps keep them, since they mark genes that cross the origin.
+///   order. Circular maps keep them, since they mark features that cross the origin.
 /// -> array
-#let _normalize-genes(genes, default-color, sort-coordinates: true) = {
-  assert(type(genes) == array, message: "genes must be an array.")
-  assert(genes.len() > 0, message: "genes cannot be empty.")
+#let _normalize-features(features, default-color, sort-coordinates: true) = {
+  assert(type(features) == array, message: "features must be an array.")
+  assert(features.len() > 0, message: "features cannot be empty.")
   let normalized = ()
 
-  for gene in genes {
-    assert(type(gene) == dictionary, message: "each gene must be a dictionary.")
+  for feature in features {
     assert(
-      "start" in gene and "end" in gene,
-      message: "each gene must define start and end.",
+      type(feature) == dictionary,
+      message: "each feature must be a dictionary.",
     )
-    assert(gene.start != none, message: "gene.start must be an integer >= 1.")
-    assert(gene.end != none, message: "gene.end must be an integer >= 1.")
-    _validate-optional-int-at-least(gene.start, "gene.start", 1)
-    _validate-optional-int-at-least(gene.end, "gene.end", 1)
+    assert(
+      "start" in feature and "end" in feature,
+      message: "each feature must define start and end.",
+    )
+    assert(
+      feature.start != none,
+      message: "feature.start must be an integer >= 1.",
+    )
+    assert(feature.end != none, message: "feature.end must be an integer >= 1.")
+    _validate-optional-int-at-least(feature.start, "feature.start", 1)
+    _validate-optional-int-at-least(feature.end, "feature.end", 1)
 
-    let (gene-start, gene-end) = if sort-coordinates {
-      (calc.min(gene.start, gene.end), calc.max(gene.start, gene.end))
+    let (feature-start, feature-end) = if sort-coordinates {
+      (
+        calc.min(feature.start, feature.end),
+        calc.max(feature.start, feature.end),
+      )
     } else {
-      (gene.start, gene.end)
+      (feature.start, feature.end)
     }
-    let strand = gene.at("strand", default: none)
+    let strand = feature.at("strand", default: none)
     let normalized-strand = if strand == "+" {
       1
     } else if strand == "-" {
@@ -212,13 +221,13 @@
       message: "strand must be 1, -1, '+', '-', or none.",
     )
 
-    let label = gene.at("label", default: none)
-    let raw-color = gene.at("color", default: none)
+    let label = feature.at("label", default: none)
+    let raw-color = feature.at("color", default: none)
     let color = if raw-color != none { raw-color } else { default-color }
 
     normalized.push((
-      start: gene-start,
-      end: gene-end,
+      start: feature-start,
+      end: feature-end,
       strand: normalized-strand,
       label: label,
       color: color,
@@ -263,16 +272,16 @@
   ..if fill != none { (fill: fill) },
 )[#label]
 
-/// Resolves the color of a label drawn inside a gene.
+/// Resolves the color of a label drawn inside a feature.
 ///
 /// Must be called in context.
 ///
-/// - gene-color (color): Opaque gene fill.
+/// - feature-color (color): Opaque feature fill.
 /// - label-color (color, auto, none): Feature label color.
 /// -> color, none
-#let _inline-label-fill(gene-color, label-color) = {
+#let _inline-label-fill(feature-color, label-color) = {
   if label-color == auto {
-    _readable-text-color(text.fill, gene-color)
+    _readable-text-color(text.fill, feature-color)
   } else {
     label-color
   }
@@ -296,39 +305,39 @@
   )),
 )
 
-/// Measures the gene labels.
+/// Measures the feature labels.
 ///
 /// Must be called in context.
 ///
-/// - genes (array): Normalized gene dictionaries.
-/// - inline-labels (bool): Whether labels may be drawn inside their genes.
+/// - features (array): Normalized feature dictionaries.
+/// - inline-labels (bool): Whether labels may be drawn inside their features.
 /// - label-size (length): Label font size.
-/// - curved (bool): Whether labels should follow the curve of their genes.
-/// -> array: `none` for genes without a label or with an empty one, or
+/// - curved (bool): Whether labels should follow the curve of their features.
+/// -> array: `none` for features without a label or with an empty one, or
 ///   dictionaries with keys:
 ///   - body (content, str): Label body.
 ///   - clusters (array, none): Clusters used to curve the text, if possible.
 ///   - inline (str, none): "curved" or "straight" when the label may be drawn
-///     inside its gene.
+///     inside its feature.
 ///   - width, height (length): Size from the cap height to the baseline.
 #let _measure-labels(
-  genes,
+  features,
   inline-labels,
   label-size,
   curved: false,
-) = genes.map(gene => {
-  if gene.label == none { return none }
-  let size = measure(_make-cap-height-label(gene.label, none, label-size))
+) = features.map(feature => {
+  if feature.label == none { return none }
+  let size = measure(_make-cap-height-label(feature.label, none, label-size))
   // Empty labels would leave leaders that point at nothing.
   if size.width == 0pt { return none }
-  let may-be-inline = inline-labels and _color-is-opaque(gene.color)
+  let may-be-inline = inline-labels and _color-is-opaque(feature.color)
   let clusters = if curved and may-be-inline {
-    _split-clusters(gene.label)
+    _split-clusters(feature.label)
   } else {
     none
   }
   (
-    body: gene.label,
+    body: feature.label,
     clusters: clusters,
     inline: if clusters != none {
       "curved"
@@ -346,31 +355,31 @@
 /// Must be called in context.
 ///
 /// - config (dictionary): Arguments with lengths from `_resolve-shared-lengths`.
-/// - genes (array): Normalized gene dictionaries.
+/// - features (array): Normalized feature dictionaries.
 /// - labels (array): Label records from `_measure-labels`.
-/// - gene-stroke-thickness (length): Rendered thickness of the gene outline.
+/// - feature-stroke-thickness (length): Rendered thickness of the feature outline.
 /// -> dictionary
 #let _build-shared-layout-payload(
   config,
-  genes,
+  features,
   labels,
-  gene-stroke-thickness,
+  feature-stroke-thickness,
 ) = (
-  layout: config.layout,
+  strand-layout: config.strand-layout,
   resolve-overlaps: config.resolve-overlaps,
   max-overlap: config.max-overlap,
   track-gap: config.track-gap,
   head-length: calc.max(
     config.min-head-length,
     if config.head-length == auto {
-      config.gene-height * 0.35
+      config.feature-height * 0.35
     } else {
       config.head-length
     },
   ),
   inline-label-style: (
-    gene-height: config.gene-height,
-    stroke-thickness: gene-stroke-thickness,
+    feature-height: config.feature-height,
+    stroke-thickness: feature-stroke-thickness,
     overshoot: _label-overshoot(config.label-size),
     x-padding: _inline-label-x-padding,
     y-padding: _inline-label-y-padding,
@@ -379,13 +388,13 @@
   label-leader-offset: config.label-leader-offset,
   label-horizontal-gap: config.label-horizontal-gap,
   label-vertical-gap: config.label-vertical-gap,
-  label-line-distance: config.label-line-distance,
-  genes: genes
+  label-leader-distance: config.label-leader-distance,
+  features: features
     .zip(labels)
-    .map(((gene, label)) => (
-      start: gene.start,
-      end: gene.end,
-      strand: gene.strand,
+    .map(((feature, label)) => (
+      start: feature.start,
+      end: feature.end,
+      strand: feature.strand,
       label: label,
     )),
 )
