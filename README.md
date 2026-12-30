@@ -190,7 +190,7 @@ You can also use `genotypst` to parse Newick data and visualize phylogenetic tre
     tree,
     width: 100%,
     height: 45mm,
-    hide-internal-labels: true,
+    show-internal-labels: false,
   ),
 )
 ```

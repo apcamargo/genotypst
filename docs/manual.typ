@@ -682,7 +682,7 @@ Two types of trees can be produced: rectangular trees (`render-rectangular-tree`
 - `tip-label-italics: true` renders tip labels in italics.
 - `orientation: "horizontal"` sets the rectangular tree to be oriented horizontally. It can also be set to `"vertical"` for a vertical layout.
 - `align-tip-labels: true` aligns tip labels and connects them to branches with dotted leader lines.
-- `hide-internal-labels: true` hides internal node labels.
+- `show-internal-labels: false` hides internal node labels.
 - `layout: "daylight"` applies the daylight layout algorithm to the unrooted tree. The default layout is `"equal-angle"`.
 
 ```typst
@@ -697,7 +697,7 @@ Two types of trees can be produced: rectangular trees (`render-rectangular-tree`
   render-unrooted-tree(
     hominoidea_tree,
     tip-label-italics: true,
-    hide-internal-labels: true,
+    show-internal-labels: false,
     layout: "daylight",
   )
 }
@@ -725,7 +725,7 @@ Two types of trees can be produced: rectangular trees (`render-rectangular-tree`
       render-unrooted-tree(
         hominoidea_tree,
         tip-label-italics: true,
-        hide-internal-labels: true,
+        show-internal-labels: false,
         layout: "daylight",
       )
     },

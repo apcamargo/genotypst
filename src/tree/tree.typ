@@ -31,14 +31,14 @@
 /// Length arguments are validated later, in context, by
 /// `_resolve-tree-lengths`.
 ///
-/// - hide-internal-labels (bool): Whether internal labels are suppressed.
+/// - show-internal-labels (bool): Whether internal labels are drawn.
 /// - cladogram (bool): Whether cladogram mode is enabled.
 /// -> none
-#let _validate-common-tree-args(hide-internal-labels, cladogram) = {
+#let _validate-common-tree-args(show-internal-labels, cladogram) = {
   assert(type(cladogram) == bool, message: "cladogram must be a boolean.")
   assert(
-    type(hide-internal-labels) == bool,
-    message: "hide-internal-labels must be a boolean.",
+    type(show-internal-labels) == bool,
+    message: "show-internal-labels must be a boolean.",
   )
 }
 
@@ -118,7 +118,7 @@
 ///   - suppress-unrooted (bool): Whether the backend suppresses the artificial
 ///     rooted handle used for unrooted trees.
 ///   - cladogram (bool): Whether cladogram mode is enabled.
-///   - hide-internal-labels (bool): Whether internal labels are omitted.
+///   - show-internal-labels (bool): Whether internal labels are drawn.
 ///   - show-scale-bar (bool): Whether scale-bar rendering is enabled.
 ///   - optimize-uniform-rotation (bool): Whether fit may optimize global rotation.
 ///   - fit-band-samples (int, none): Band samples used by the fit search.
@@ -141,7 +141,7 @@
     tip-leader-stroke,
     internal-label-size,
     internal-label-color,
-    hide-internal-labels,
+    show-internal-labels,
     root-length,
     orientation,
     cladogram,
@@ -156,7 +156,7 @@
     scale-label-gap,
   ) = config
 
-  _validate-common-tree-args(hide-internal-labels, cladogram)
+  _validate-common-tree-args(show-internal-labels, cladogram)
   assert(
     type(show-scale-bar) == bool,
     message: "show-scale-bar must be a boolean.",
@@ -180,7 +180,7 @@
     orientation: orientation,
     suppress-unrooted: false,
     cladogram: cladogram,
-    hide-internal-labels: hide-internal-labels,
+    show-internal-labels: show-internal-labels,
     show-scale-bar: show-scale-bar,
     optimize-uniform-rotation: false,
     // Rectangular occupied span is monotone enough that one sample per band
@@ -216,7 +216,7 @@
 ///   - suppress-unrooted (bool): Whether the backend suppresses the artificial
 ///     rooted handle used for unrooted trees.
 ///   - cladogram (bool): Whether cladogram mode is enabled.
-///   - hide-internal-labels (bool): Whether internal labels are omitted.
+///   - show-internal-labels (bool): Whether internal labels are drawn.
 ///   - show-scale-bar (bool): Whether scale-bar rendering is enabled.
 ///   - optimize-uniform-rotation (bool): Whether fit may optimize global rotation.
 ///   - fit-band-samples (int, none): Band samples used by the fit search.
@@ -240,12 +240,12 @@
     tip-label-italics,
     internal-label-size,
     internal-label-color,
-    hide-internal-labels,
+    show-internal-labels,
     cladogram,
     layout,
   ) = config
 
-  _validate-common-tree-args(hide-internal-labels, cladogram)
+  _validate-common-tree-args(show-internal-labels, cladogram)
   assert(
     layout in ("equal-angle", "daylight"),
     message: "layout must be 'equal-angle' or 'daylight'.",
@@ -255,7 +255,7 @@
     orientation: "horizontal",
     suppress-unrooted: true,
     cladogram: cladogram,
-    hide-internal-labels: hide-internal-labels,
+    show-internal-labels: show-internal-labels,
     show-scale-bar: false,
     optimize-uniform-rotation: true,
     fit-band-samples: none,
@@ -477,7 +477,7 @@
     prepared-tree-data.backend-tree,
     cladogram: config.cladogram,
     suppress-unrooted: config.suppress-unrooted,
-    hide-internal-labels: config.hide-internal-labels,
+    hide-internal-labels: not config.show-internal-labels,
     layout-kind: config.layout-kind,
   )
   if config.show-scale-bar {
@@ -606,8 +606,8 @@
 /// - tip-leader-stroke (stroke, none): Stroke for the tip-label leader lines. `none` hides them (default: 0.75pt medium gray, dashed, square caps).
 /// - internal-label-size (length): Font size of internal node labels (default: 0.85em).
 /// - internal-label-color (color, none): Color of internal node labels (default: medium gray; `none` inherits from the document).
-/// - hide-internal-labels (bool): Whether to hide all non-leaf labels
-///   (default: false).
+/// - show-internal-labels (bool): Whether to draw the non-leaf labels
+///   (default: true).
 /// - root-length (length): Length of the rendered root edge (default: 1.2em).
 /// - orientation (str): "horizontal" (root left, tips right) or "vertical" (root bottom, tips up) (default: "horizontal").
 /// - cladogram (bool): Whether to draw the tree as a cladogram with equal branch lengths (default: false).
@@ -635,7 +635,7 @@
   tip-leader-stroke: _default-tip-leader-stroke,
   internal-label-size: 0.85em,
   internal-label-color: _medium-gray,
-  hide-internal-labels: false,
+  show-internal-labels: true,
   root-length: 1.2em,
   orientation: "horizontal",
   cladogram: false,
@@ -659,7 +659,7 @@
     tip-leader-stroke: tip-leader-stroke,
     internal-label-size: internal-label-size,
     internal-label-color: internal-label-color,
-    hide-internal-labels: hide-internal-labels,
+    show-internal-labels: show-internal-labels,
     root-length: root-length,
     orientation: orientation,
     cladogram: cladogram,
@@ -688,8 +688,8 @@
 /// - tip-label-italics (bool): Whether to use italics for tip labels (default: false).
 /// - internal-label-size (length): Font size of internal node labels (default: 0.85em).
 /// - internal-label-color (color, none): Color of internal node labels (default: medium gray; `none` inherits from the document).
-/// - hide-internal-labels (bool): Whether to hide all non-leaf labels
-///   (default: false).
+/// - show-internal-labels (bool): Whether to draw the non-leaf labels
+///   (default: true).
 /// - cladogram (bool): Whether to draw the tree as a cladogram with equal branch lengths (default: false).
 /// - layout (str): "equal-angle" or "daylight" (default: "equal-angle").
 /// -> content
@@ -702,7 +702,7 @@
   tip-label-italics: false,
   internal-label-size: 0.85em,
   internal-label-color: _medium-gray,
-  hide-internal-labels: false,
+  show-internal-labels: true,
   cladogram: false,
   layout: "equal-angle",
 ) = {
@@ -714,7 +714,7 @@
     tip-label-italics: tip-label-italics,
     internal-label-size: internal-label-size,
     internal-label-color: internal-label-color,
-    hide-internal-labels: hide-internal-labels,
+    show-internal-labels: show-internal-labels,
     cladogram: cladogram,
     layout: layout,
   ))

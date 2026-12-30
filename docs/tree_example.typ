@@ -32,7 +32,7 @@
     tree,
     width: 100%,
     height: 45mm,
-    hide-internal-labels: true,
+    show-internal-labels: false,
     branch-stroke: stroke(thickness: 1pt, paint: text-color, cap: "square"),
   ),
 )
