@@ -21,11 +21,25 @@
   (start: 3850, end: 5400, strand: 1, label: [E]),
 )
 
-#render-genome-map(
-  locus,
-  coordinate-axis: true,
-  width: 80%,
-  gene-stroke: stroke(thickness: 1pt, paint: text-color, join: "miter"),
-  label-stroke: stroke(thickness: 1pt, paint: text-color, cap: "round"),
-  axis-stroke: stroke(thickness: 1pt, paint: text-color, cap: "round"),
+#grid(
+  columns: (115mm, 65mm),
+  column-gutter: 10mm,
+  align: horizon,
+  render-linear-genome-map(
+    locus,
+    coordinate-axis: true,
+    width: 100%,
+    gene-stroke: stroke(thickness: 1pt, paint: text-color, join: "miter"),
+    label-stroke: stroke(thickness: 1pt, paint: text-color, cap: "round"),
+    axis-stroke: stroke(thickness: 1pt, paint: text-color, cap: "round"),
+  ),
+  render-circular-genome-map(
+    locus,
+    genome-length: 5550,
+    coordinate-axis: true,
+    width: 100%,
+    gene-stroke: stroke(thickness: 1pt, paint: text-color, join: "miter"),
+    label-stroke: stroke(thickness: 1pt, paint: text-color, cap: "round"),
+    axis-stroke: stroke(thickness: 1pt, paint: text-color, cap: "round"),
+  ),
 )

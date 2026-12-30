@@ -130,7 +130,7 @@ The same region of the alignment can also be visualized as a sequence logo using
   <img alt="RNA secondary structure with colored nucleotide circles" src="./docs/svgs/rna_structure_example_light.svg">
 </picture>
 
-To render a genomic locus, you can pass an array of genomic features to the `render-genome-map` function:
+To render a genomic locus, you can pass an array of genomic features to the `render-linear-genome-map` function. The `render-circular-genome-map` function takes the same features and draws them as a complete circular molecule:
 
 ```typst
 // Render a genome map containing five features
@@ -142,10 +142,22 @@ To render a genomic locus, you can pass an array of genomic features to the `ren
   (start: 3850, end: 5400, strand: 1, label: [E]),
 )
 
-#render-genome-map(
-  locus,
-  coordinate-axis: true,
-  width: 80%,
+// Render the linear and circular genome maps
+#grid(
+  columns: (115mm, 65mm),
+  column-gutter: 10mm,
+  align: horizon,
+  render-linear-genome-map(
+    locus,
+    coordinate-axis: true,
+    width: 100%,
+  ),
+  render-circular-genome-map(
+    locus,
+    genome-length: 5550,
+    coordinate-axis: true,
+    width: 100%,
+  ),
 )
 ```
 
@@ -153,7 +165,7 @@ You may also read genomic features from GFF3 files using the `parse-gff` functio
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/svgs/genome_map_example_dark.svg">
-  <img alt="Genome map showing five labeled features and the coordinate axis" src="./docs/svgs/genome_map_example_light.svg">
+  <img alt="Linear and circular genome maps of five labeled features with coordinate axes" src="./docs/svgs/genome_map_example_light.svg">
 </picture>
 
 You can also use `genotypst` to parse Newick data and visualize phylogenetic trees:
@@ -161,18 +173,29 @@ You can also use `genotypst` to parse Newick data and visualize phylogenetic tre
 ```typst
 // Parse Newick data
 #let tree = parse-newick(
-  "(('Leaf A':0.2,'Leaf B':0.1)'Internal node':0.3,'Leaf C':0.6)Root;"
+  "(('Leaf A':0.2,'Leaf B':0.1)'Internal node':0.3,('Leaf C':0.5,'Leaf D':0.25):0.1)Root;",
 )
-// Render the phylogenetic tree
-#render-rectangular-tree(
-  tree,
-  width: 110mm,
-  height: 35mm,
-  align-tip-labels: true,
+// Render the phylogenetic trees
+#grid(
+  columns: (100mm, 70mm),
+  column-gutter: 15mm,
+  align: horizon,
+  render-rectangular-tree(
+    tree,
+    width: 100%,
+    height: 45mm,
+    align-tip-labels: true,
+  ),
+  render-unrooted-tree(
+    tree,
+    width: 100%,
+    height: 45mm,
+    hide-internal-labels: true,
+  ),
 )
 ```
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/svgs/tree_example_dark.svg">
-  <img alt="Phylogenetic tree with three leaves and a root" src="./docs/svgs/tree_example_light.svg">
+  <img alt="Rectangular and unrooted views of a phylogenetic tree with four leaves" src="./docs/svgs/tree_example_light.svg">
 </picture>

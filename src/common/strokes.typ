@@ -1,5 +1,5 @@
 #import "./colors.typ": _dark-gray, _medium-gray, _yellow
-#import "./layout_math.typ": _resolve-length
+#import "./layout_math.typ": _assert-length
 
 /// Default stroke for coordinate axes, scale bars, and label leader lines
 #let _default-axis-stroke = stroke(
@@ -55,6 +55,27 @@
   join: "round",
 )
 
+/// Validates and resolves the thickness at which a stroke is rendered.
+///
+/// Must be called in context.
+///
+/// - value (stroke, length, color, gradient, tiling, dictionary, none): Stroke to
+///   measure.
+/// - name (str): Public parameter name used in validation errors.
+/// - ambient-stroke (stroke, auto, none): Ambient stroke of the shape that is
+///   drawn, such as `polygon.stroke`. Used when `value` leaves its thickness as
+///   `auto`.
+/// -> length
+#let _resolve-stroke-thickness(value, name, ambient-stroke) = {
+  if value == none { return 0pt }
+  let thickness = stroke(value).thickness
+  if thickness == auto and ambient-stroke not in (none, auto) {
+    thickness = stroke(ambient-stroke).thickness
+  }
+  if thickness == auto { return 1pt }
+  _assert-length(thickness, name + " thickness must be non-negative.")
+}
+
 /// Resolves a user stroke and its absolute thickness for drawing and fitting.
 ///
 /// Accepts anything `stroke()` accepts. An `auto` thickness falls back to the
@@ -71,14 +92,7 @@
     return (style: none, thickness: 0pt)
   }
   let base = stroke(value)
-  let thickness = _resolve-length(if base.thickness != auto {
-    base.thickness
-  } else if line.stroke.thickness != auto {
-    line.stroke.thickness
-  } else {
-    1pt
-  })
-  assert(thickness > 0pt, message: name + " thickness must be positive.")
+  let thickness = _resolve-stroke-thickness(base, name, line.stroke)
   let override-cap = cap != auto and base.cap == auto
   let style = if base.thickness == auto or override-cap {
     stroke((

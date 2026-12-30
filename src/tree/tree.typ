@@ -4,7 +4,7 @@
 )
 #import "../common/strokes.typ": (
   _default-axis-stroke, _default-branch-stroke, _default-tip-leader-stroke,
-  _resolve-stroke,
+  _resolve-stroke, _resolve-stroke-thickness,
 )
 #import "./tree_backend.typ": _tree-prepare-layout-backend
 #import "./tree_fit.typ": _fit-prepared-tree-plan, _prepare-fit-tree-plan
@@ -44,6 +44,7 @@
 /// Validates the length arguments of a tree render config and resolves them to
 /// absolute lengths.
 ///
+/// Also validates the thickness of the strokes that the fit does not measure.
 /// Lengths may mix em and absolute parts, so this must be called in context.
 ///
 /// - config (dictionary): Canonical tree render config.
@@ -72,7 +73,19 @@
       "root-length must be non-negative.",
     )
   }
+  if config.align-tip-labels {
+    let _ = _resolve-stroke-thickness(
+      config.tip-leader-stroke,
+      "tip-leader-stroke",
+      line.stroke,
+    )
+  }
   if config.scale-bar {
+    let _ = _resolve-stroke-thickness(
+      config.scale-stroke,
+      "scale-stroke",
+      line.stroke,
+    )
     config.scale-bar-gap = _assert-length(
       config.scale-bar-gap,
       "scale-bar-gap must be non-negative.",

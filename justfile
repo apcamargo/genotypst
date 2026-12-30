@@ -10,6 +10,11 @@ fmt: fmt-typst fmt-rust fmt-toml
 # when it runs from the plugin's directory.
 build-plugins: setup-wasm build-tree build-alignment build-genome-map build-rna-structure
 
+# Run the tests of all plugins. Running from the root skips the `.cargo/config.toml`
+# of each plugin, so the tests are built for the host instead of WASM.
+test:
+    fd 'Cargo.toml$' -x cargo test --manifest-path {}
+
 # Compile all documentation
 compile-docs: compile-manual-pdf compile-assets
 

@@ -1,7 +1,8 @@
+#import "../common/content_funcs.typ": (
+  _sequence-content-func, _space-content-func, _styled-content-func,
+)
+
 #let _zero-point = (x: 0pt, y: 0pt)
-#let _space-content-func = content.func(text[ ])
-#let _styled-content-func = content.func(text(fill: black)[x])
-#let _sequence-content-func = content.func([x#linebreak()y])
 
 /// Content functions that are themselves text-like
 #let _text-like-leaf-funcs = (text, raw, _space-content-func, linebreak)

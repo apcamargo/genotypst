@@ -1,4 +1,5 @@
 #import "../common/fixed_grid.typ": _fixed-width-grid, _measure-monospace-width
+#import "../common/layout_math.typ": _assert-length
 
 /// Rejects a FASTA identifier that has already been parsed.
 ///
@@ -71,7 +72,14 @@
   context {
     let leading = par.leading
     let lines = ()
-    let spacing = if entry-spacing == none { leading } else { entry-spacing }
+    let spacing = if entry-spacing == none {
+      leading
+    } else {
+      _assert-length(
+        entry-spacing,
+        "entry-spacing must be none or a non-negative length.",
+      )
+    }
     // Measured once here rather than inside every wrapped line's grid.
     let char-width = _measure-monospace-width()
     let render-segment = segment => _fixed-width-grid(

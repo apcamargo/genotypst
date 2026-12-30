@@ -14,13 +14,25 @@
 #show raw: set text(font: "Source Code Pro", size: 9pt)
 
 #let tree = parse-newick(
-  "(('Leaf A':0.2,'Leaf B':0.1)'Internal node':0.3,'Leaf C':0.6)Root;",
+  "(('Leaf A':0.2,'Leaf B':0.1)'Internal node':0.3,('Leaf C':0.5,'Leaf D':0.25):0.1)Root;",
 )
 
-#render-rectangular-tree(
-  tree,
-  width: 110mm,
-  height: 35mm,
-  align-tip-labels: true,
-  branch-stroke: stroke(thickness: 1pt, paint: text-color, cap: "square"),
+#grid(
+  columns: (100mm, 70mm),
+  column-gutter: 15mm,
+  align: horizon,
+  render-rectangular-tree(
+    tree,
+    width: 100%,
+    height: 45mm,
+    align-tip-labels: true,
+    branch-stroke: stroke(thickness: 1pt, paint: text-color, cap: "square"),
+  ),
+  render-unrooted-tree(
+    tree,
+    width: 100%,
+    height: 45mm,
+    hide-internal-labels: true,
+    branch-stroke: stroke(thickness: 1pt, paint: text-color, cap: "square"),
+  ),
 )

@@ -57,22 +57,6 @@
   )
 }
 
-/// Validates a GFF attribute name used for feature labels.
-///
-/// - label-attribute (str): Attribute key to use for labels.
-/// -> str
-#let _validate-gff-label-attribute(label-attribute) = {
-  assert(
-    type(label-attribute) == str,
-    message: "label-attribute must be a string.",
-  )
-  assert(
-    label-attribute.len() > 0,
-    message: "label-attribute must not be empty.",
-  )
-  label-attribute
-}
-
 /// Normalizes the GFF range filter.
 ///
 /// - range-filter (array, none): Range filter as `(accession, start, end)`.
@@ -113,7 +97,8 @@
 
 /// Parses GFF3-formatted feature data into genome-map feature dictionaries.
 ///
-/// Returned features can be passed directly to `render-genome-map`.
+/// Returned features can be passed directly to `render-linear-genome-map`
+/// and `render-circular-genome-map`.
 ///
 /// - data (str): GFF3-formatted feature data.
 /// - feature-types (str, array, none): Feature type or feature types to keep. If none, keeps all feature types (default: none).
@@ -148,12 +133,20 @@
     type(exclude-partial) == bool,
     message: "exclude-partial must be a boolean.",
   )
+  assert(
+    type(label-attribute) == str,
+    message: "label-attribute must be a string.",
+  )
+  assert(
+    label-attribute.len() > 0,
+    message: "label-attribute must not be empty.",
+  )
 
   _genome-map-parse-gff(data, (
     feature_types: _normalize-gff-feature-types(feature-types),
     range: _normalize-gff-range(range),
     strand: _normalize-gff-strand(strand),
     exclude_partial: exclude-partial,
-    label_attribute: _validate-gff-label-attribute(label-attribute),
+    label_attribute: label-attribute,
   ))
 }

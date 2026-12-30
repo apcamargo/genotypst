@@ -16,7 +16,9 @@
 
 // Genome map
 #import "genome_map/feature_parsers.typ": parse-gff
-#import "genome_map/genome_map.typ": render-genome-map
+#import "genome_map/genome_map.typ": (
+  render-circular-genome-map, render-linear-genome-map,
+)
 
 // Tree
 #import "tree/newick_parser.typ": parse-newick

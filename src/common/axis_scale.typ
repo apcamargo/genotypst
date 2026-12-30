@@ -1,4 +1,6 @@
-#import "./layout_math.typ": _clamp-centered-label-left, _resolve-length
+#import "./layout_math.typ": (
+  _assert-length, _clamp-centered-label-left, _resolve-length,
+)
 
 /// Default gap between a coordinate-axis tick and its label
 #let _default-axis-label-gap = 2.5pt
@@ -7,9 +9,12 @@
 #let _default-scale-label-gap = 1.5pt
 
 /// Minimum horizontal gap required between two adjacent tick labels before the
-/// axis starts dropping ticks. Unrelated to `_default-axis-label-gap`, which is
-/// vertical.
+/// axis switches to a coarser step. Unrelated to `_default-axis-label-gap`, which
+/// is vertical.
 #let _default-tick-label-min-gap = 2pt
+
+/// Approximate tick counts tried for coordinate axes, until the labels fit
+#let _axis-tick-counts = (10, 5, 2, 1)
 
 /// Returns whether a numeric value is effectively an integer.
 ///
@@ -50,15 +55,6 @@
   bottom-edge: "descender",
 )[#label]
 
-/// Normalizes an effectively integral numeric value to an integer.
-///
-/// - value (int, float): Value to normalize.
-/// -> int
-#let _normalize-intish(value) = {
-  assert(_value-is-integer(value), message: "value must be an integer.")
-  int(calc.round(value))
-}
-
 /// Returns whether adjacent label boxes fit without overlap.
 ///
 /// - entries (array): Tick-layout entries with `label-left` and `label-right`.
@@ -68,7 +64,7 @@
   entries.at(index).label-left >= entries.at(index - 1).label-right + gap
 ))
 
-/// Snaps a scale length up or down to a 1/2.5/5/7.5 x 10^n step.
+/// Snaps a scale length up or down to a 1/2/5 x 10^n step.
 ///
 /// - target (float): Target scale length.
 /// - ceil (bool): Round the mantissa up to the next step when `true`, down when
@@ -78,7 +74,7 @@
   let exponent = calc.floor(calc.log(target))
   let base = calc.pow(10, exponent)
   let scaled = target / base
-  let steps = (1, 2.5, 5, 7.5, 10)
+  let steps = (1, 2, 5, 10)
   // `scaled` normally lands in [1, 10), but floating-point error in the
   // mantissa split can push it outside; fall back to the nearest end step.
   let step = if ceil {
@@ -90,7 +86,7 @@
   step * base
 }
 
-/// Rounds a scale length to 1/2.5/5/7.5 x 10^n.
+/// Rounds a scale length to 1/2/5 x 10^n.
 ///
 /// - target (float): Target scale length.
 /// -> float
@@ -99,7 +95,7 @@
   _snap-scale(target, true)
 }
 
-/// Floors a scale length to 1/2.5/5/7.5 x 10^n.
+/// Floors a scale length to 1/2/5 x 10^n.
 ///
 /// - target (float): Maximum allowed scale length.
 /// -> float
@@ -108,52 +104,55 @@
   _snap-scale(target, false)
 }
 
-/// Resolves the integer tick values used by a coordinate axis.
+/// Returns the round step that splits a span into about `count` intervals.
 ///
-/// Returns a single normalized `region-start` tick when `region-length <= 0`.
+/// Steps are 1, 2, or 5 times a power of ten and never below 1. This is the
+/// step selection of D3's `ticks`.
 ///
-/// - region-start (int): Region start coordinate.
-/// - region-end (int): Region end coordinate.
-/// - region-length (int): Region length.
-/// -> array: Integer tick values.
-#let _resolve-coordinate-axis-ticks(region-start, region-end, region-length) = {
-  assert(
-    _value-is-integer(region-start),
-    message: "region-start must be an integer.",
-  )
-  if region-length > 0 {
-    assert(
-      _value-is-integer(region-end),
-      message: "region-end must be an integer.",
-    )
+/// - span (int, float): Positive span to split.
+/// - count (int): Approximate number of intervals.
+/// -> int
+#let _round-tick-step(span, count) = {
+  let target = calc.max(1, span / count)
+  let power = calc.pow(10, calc.floor(calc.log(target) + 1e-9))
+  let ratio = target / power
+  let factor = if ratio >= calc.sqrt(50) {
+    10
+  } else if ratio >= calc.sqrt(10) {
+    5
+  } else if ratio >= calc.sqrt(2) {
+    2
+  } else {
+    1
   }
-
-  if region-length <= 0 {
-    return (_normalize-intish(region-start),)
-  }
-
-  let tick-step = int(calc.ceil(region-length / 10))
-  let first-tick = calc.ceil(region-start / tick-step) * tick-step
-  let tick-limit = region-end + 1e-6
-  let ticks = ()
-  let tick = first-tick
-
-  while tick <= tick-limit {
-    ticks.push(_normalize-intish(tick))
-    tick += tick-step
-  }
-
-  ticks
+  int(factor * power)
 }
 
-/// Resolves coordinate-axis tick layout while skipping overlapping labels.
+/// Resolves the tick selections a coordinate axis can use.
 ///
-/// Returns only the visible non-overlapping tick labels after any needed
-/// subsampling.
+/// Every selection has round steps. Axes use the first one whose labels fit.
 ///
 /// - region-start (int): Region start coordinate.
 /// - region-end (int): Region end coordinate.
-/// - region-length (int): Region length.
+/// -> array: Arrays of integer tick values, from most to least dense.
+#let _resolve-coordinate-axis-tick-sets(region-start, region-end) = {
+  _axis-tick-counts
+    .map(count => _round-tick-step(region-end - region-start, count))
+    .dedup()
+    .map(step => range(
+      calc.ceil(region-start / step) * step,
+      region-end + 1,
+      step: step,
+    ))
+    .filter(ticks => ticks.len() > 0)
+}
+
+/// Resolves the densest coordinate-axis tick layout whose labels do not overlap.
+///
+/// Keeps a single tick when no selection fits.
+///
+/// - region-start (int): Region start coordinate.
+/// - region-end (int): Region end coordinate.
 /// - track-width (length): Axis width.
 /// - axis-left (length): Axis left offset.
 /// - label-size (length): Tick-label size.
@@ -163,63 +162,41 @@
 #let _resolve-coordinate-axis-tick-layout(
   region-start,
   region-end,
-  region-length,
   track-width,
   axis-left,
   label-size,
   unit,
 ) = {
-  let label-gap = _default-tick-label-min-gap
-  let ticks = _resolve-coordinate-axis-ticks(
-    region-start,
-    region-end,
-    region-length,
-  )
+  let region-length = region-end - region-start
   let entries = ()
 
-  for tick in ticks {
-    let x = if region-length <= 0 {
-      axis-left + track-width / 2
-    } else {
-      axis-left + track-width * ((tick - region-start) / region-length)
-    }
-    let label = _format-scale-label(tick, unit)
-    let label-text = _make-axis-scale-label(label, label-size)
-    let label-width = measure(label-text).width
-    let label-left = _clamp-centered-label-left(
-      x,
-      label-width,
-      axis-left,
-      track-width,
-    )
-
-    entries.push((
-      x: x,
-      label-text: label-text,
-      label-left: label-left,
-      label-right: label-left + label-width,
-    ))
+  for ticks in _resolve-coordinate-axis-tick-sets(region-start, region-end) {
+    entries = ticks.map(tick => {
+      let x = if region-length <= 0 {
+        axis-left + track-width / 2
+      } else {
+        axis-left + track-width * ((tick - region-start) / region-length)
+      }
+      let label = _format-scale-label(tick, unit)
+      let label-text = _make-axis-scale-label(label, label-size)
+      let label-width = measure(label-text).width
+      let label-left = _clamp-centered-label-left(
+        x,
+        label-width,
+        axis-left,
+        track-width,
+      )
+      (
+        x: x,
+        label-text: label-text,
+        label-left: label-left,
+        label-right: label-left + label-width,
+      )
+    })
+    if _tick-labels-fit(entries, _default-tick-label-min-gap) { return entries }
   }
 
-  if entries.len() <= 1 { return entries }
-
-  let stride = 1
-
-  while stride <= entries.len() {
-    let offset = 0
-
-    while offset < stride {
-      let sampled = range(offset, entries.len(), step: stride).map(index => (
-        entries.at(index)
-      ))
-
-      if _tick-labels-fit(sampled, label-gap) { return sampled }
-
-      offset += 1
-    }
-
-    stride += 1
-  }
+  entries.slice(0, 1)
 }
 
 /// Resolves the effective scale-bar length and width.
@@ -265,10 +242,9 @@
     x-scale-abs > 0pt,
     message: "Cannot render scale bar: scale conversion is zero.",
   )
-  let min-auto-bar-width-abs = _resolve-length(min-auto-bar-width)
-  assert(
-    min-auto-bar-width-abs >= 0pt,
-    message: "min-auto-bar-width must be non-negative.",
+  let min-auto-bar-width-abs = _assert-length(
+    min-auto-bar-width,
+    "min-auto-bar-width must be non-negative.",
   )
 
   let max-fit-length = max-bar-width-abs / x-scale-abs
@@ -433,7 +409,6 @@
 ///
 /// - region-start (int): Region start coordinate.
 /// - region-end (int): Region end coordinate.
-/// - region-length (int): Region length.
 /// - track-width (length): Axis width.
 /// - axis-top (length): Axis top offset.
 /// - tick-height (length): Tick height.
@@ -446,7 +421,6 @@
 #let _draw-coordinate-axis(
   region-start,
   region-end,
-  region-length,
   track-width,
   axis-top,
   tick-height,
@@ -460,7 +434,6 @@
   let tick-layout = _resolve-coordinate-axis-tick-layout(
     region-start,
     region-end,
-    region-length,
     track-width,
     axis-left,
     label-size,

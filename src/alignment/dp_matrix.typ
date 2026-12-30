@@ -1,4 +1,5 @@
 #import "../common/colors.typ": _medium-gray
+#import "../common/layout_math.typ": _assert-length
 #import "../common/strokes.typ": (
   _default-arrow-stroke, _default-cell-stroke, _default-path-arrow-stroke,
   _default-path-stroke,
@@ -654,67 +655,75 @@
     }
   }
 
-  let label-scale = 0.65
-  let cell-inset = 5pt
-  let corner-radius = 3pt
-
-  let label-col-width = cell-size * label-scale
-  let label-row-height = cell-size * label-scale
-
-  let grid-cells = _build-grid-cells(
-    top-clusters,
-    left-clusters,
-    cell-values,
-    highlight-map,
-    path-cell-set,
-    cell-stroke,
-    cell-inset,
-    corner-radius,
-  )
-
-  let column-widths = (label-col-width,) + ((cell-size,) * top-clusters.len())
-  let row-heights = (label-row-height,) + ((cell-size,) * left-clusters.len())
-
-  let bg-grid = grid(
-    columns: column-widths,
-    rows: row-heights,
-    stroke: none,
-    inset: 0pt,
-    ..grid-cells.map(cell => cell.bg)
-  )
-
-  let text-grid = grid(
-    columns: column-widths,
-    rows: row-heights,
-    stroke: none,
-    inset: 0pt,
-    ..grid-cells.map(cell => cell.text)
-  )
-
-  block(breakable: false, {
-    bg-grid
-
-    _render-path(
-      parsed-path,
-      path-stroke,
-      label-col-width,
-      label-row-height,
+  context {
+    // Lengths may mix em and absolute parts, so they are validated in context.
+    let cell-size = _assert-length(
       cell-size,
+      "cell-size must be positive.",
+      positive: true,
+    )
+    let label-scale = 0.65
+    let cell-inset = 5pt
+    let corner-radius = 3pt
+
+    let label-col-width = cell-size * label-scale
+    let label-row-height = cell-size * label-scale
+
+    let grid-cells = _build-grid-cells(
+      top-clusters,
+      left-clusters,
+      cell-values,
+      highlight-map,
+      path-cell-set,
+      cell-stroke,
+      cell-inset,
+      corner-radius,
     )
 
-    place(top + left, dx: 0pt, dy: 0pt, text-grid)
+    let column-widths = (label-col-width,) + ((cell-size,) * top-clusters.len())
+    let row-heights = (label-row-height,) + ((cell-size,) * left-clusters.len())
 
-    _render-arrows(
-      arrows,
-      expected-rows,
-      expected-cols,
-      arrow-stroke,
-      cell-size,
-      label-col-width,
-      label-row-height,
-      path-edge-set,
-      path-arrow-stroke,
-      arrow-length-scale,
+    let bg-grid = grid(
+      columns: column-widths,
+      rows: row-heights,
+      stroke: none,
+      inset: 0pt,
+      ..grid-cells.map(cell => cell.bg)
     )
-  })
+
+    let text-grid = grid(
+      columns: column-widths,
+      rows: row-heights,
+      stroke: none,
+      inset: 0pt,
+      ..grid-cells.map(cell => cell.text)
+    )
+
+    block(breakable: false, {
+      bg-grid
+
+      _render-path(
+        parsed-path,
+        path-stroke,
+        label-col-width,
+        label-row-height,
+        cell-size,
+      )
+
+      place(top + left, dx: 0pt, dy: 0pt, text-grid)
+
+      _render-arrows(
+        arrows,
+        expected-rows,
+        expected-cols,
+        arrow-stroke,
+        cell-size,
+        label-col-width,
+        label-row-height,
+        path-edge-set,
+        path-arrow-stroke,
+        arrow-length-scale,
+      )
+    })
+  }
 }

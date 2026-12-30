@@ -343,7 +343,11 @@ To draw the predicted structure, pass the sequence and the returned dot-bracket 
 
 = Rendering genome maps and parsing GFF3 files
 
-Genome maps enable visualization of the genes and other genomic elements within a locus, highlighting their order, orientation, and length. `genotypst` provides a `render-genome-map` function that produces a genome map from an array of dictionaries, each representing a genomic feature that will be plotted:
+Genome maps enable visualization of the genes and other genomic elements within a locus, highlighting their order, orientation, and length. `genotypst` can draw linear maps of a region (`render-linear-genome-map`) and circular maps of a complete molecule (`render-circular-genome-map`).
+
+== Linear genome maps
+
+The `render-linear-genome-map` function produces a genome map from an array of dictionaries, each representing a genomic feature that will be plotted:
 
 - `start` (required): Start coordinate (1-indexed integer).
 - `end` (required): End coordinate (1-indexed integer).
@@ -364,7 +368,7 @@ Genome maps enable visualization of the genes and other genomic elements within 
   (start: 68978, end: 69544, strand: 1, label: [_traE_]),
 )
 
-#render-genome-map(
+#render-linear-genome-map(
   f_plasmid_locus,
   coordinate-axis: true,
   unit: "bp",
@@ -384,7 +388,7 @@ Genome maps enable visualization of the genes and other genomic elements within 
 )
 
 #figure(
-  render-genome-map(
+  render-linear-genome-map(
     f_plasmid_locus,
     coordinate-axis: true,
     unit: "bp",
@@ -394,7 +398,83 @@ Genome maps enable visualization of the genes and other genomic elements within 
   kind: image,
 )
 
-If your genomic features are stored in a GFF3 file, you can use the `parse-gff` function to parse the file and return an array of dictionaries suitable as input to `render-genome-map`.
+Labels are placed above the genes by default. In the example below:
+
+- `inline-labels: true` draws a label inside its gene when it fits with some padding. Labels are centered on the gene without the outer half of its arrowhead. Labels that do not fit, or that another gene would touch, are drawn off the tracks. So are the labels of genes with a semi-transparent fill.
+- `label-color: auto` switches an internal label to black or white when the document text color has too little contrast with the gene. With the default value, `none`, labels always use the document text color.
+
+```typ
+#render-linear-genome-map(
+  f_plasmid_locus,
+  inline-labels: true,
+  label-color: auto,
+  coordinate-axis: true,
+  unit: "bp",
+)
+```
+
+#figure(
+  render-linear-genome-map(
+    f_plasmid_locus,
+    inline-labels: true,
+    label-color: auto,
+    coordinate-axis: true,
+    unit: "bp",
+  ),
+  caption: [Genome map of the same F plasmid region, with labels drawn inside the genes that can hold them.],
+  supplement: none,
+  kind: image,
+)
+
+By default, all features share one track. If two of them overlap by more than 12.5% of the shorter one, the shorter one moves to another track, up if it is on the forward strand and down if it is on the reverse strand. Features without a strand are placed last. Four parameters control the tracks:
+
+- `max-overlap` changes the 12.5% limit. With `0%`, features on the same track never overlap.
+- `resolve-overlaps: false` keeps overlapping features on the same track and draws them over each other.
+- `layout: "separate-strands"` draws forward features above the backbone and reverse features below it. Overlaps add tracks on each side.
+- `track-gap` sets the gap between tracks.
+
+In the F plasmid region, _finP_ and _traJ_ overlap by 9% of _finP_, so they share a track by default. The first map below separates them with `max-overlap: 0%`. The second one has a track for each strand. Features that sit below others have their labels below the tracks.
+
+```typ
+#render-linear-genome-map(
+  f_plasmid_locus,
+  max-overlap: 0%,
+  coordinate-axis: true,
+  unit: "bp",
+)
+
+#render-linear-genome-map(
+  f_plasmid_locus,
+  layout: "separate-strands",
+  coordinate-axis: true,
+  unit: "bp",
+)
+```
+
+#figure(
+  {
+    render-linear-genome-map(
+      f_plasmid_locus,
+      max-overlap: 0%,
+      coordinate-axis: true,
+      unit: "bp",
+    )
+    v(1em)
+    render-linear-genome-map(
+      f_plasmid_locus,
+      layout: "separate-strands",
+      coordinate-axis: true,
+      unit: "bp",
+    )
+  },
+  caption: [The same F plasmid region without overlaps (top) and with one track per strand (bottom).],
+  supplement: none,
+  kind: image,
+)
+
+== Parsing GFF3 files
+
+If your genomic features are stored in a GFF3 file, you can use the `parse-gff` function to parse the file and return an array of dictionaries suitable as input to `render-linear-genome-map` and `render-circular-genome-map`.
 
 In the example below:
 
@@ -412,7 +492,7 @@ In the example below:
   label-attribute: "product",
 )
 
-#render-genome-map(
+#render-linear-genome-map(
   parsed_gff3_data,
   coordinate-axis: true,
   scale-bar: true,
@@ -428,12 +508,137 @@ In the example below:
   label-attribute: "product",
 )
 
-#render-genome-map(
+#render-linear-genome-map(
   parsed_gff3_data,
   coordinate-axis: true,
   scale-bar: true,
   unit: "bp",
 )
+
+== Circular genome maps
+
+The `render-circular-genome-map` function draws a complete circular molecule, such as a plasmid or an organellar genome. It takes the same feature dictionaries as `render-linear-genome-map`. In the example below:
+
+- `genome-length` sets the length of the molecule. By default, it is the largest feature coordinate, so the map has no gap after the last feature unless you set it.
+- `inline-labels: true` draws labels inside the features that can hold them. The text follows the curve of the feature.
+- `label-side: "strand"` draws the other labels inside the map for features on the reverse strand and outside it for the rest. Use `"outside"` (the default) or `"inside"` to keep them on one side. Labels that do not fit inside the map are drawn outside.
+- `center-label` adds content to the center of the map.
+
+```typ
+#let mitochondrion_colors = (
+  "CDS": rgb("#F2D3DE"),
+  "rRNA": rgb("#C9DFA9"),
+  "tRNA": rgb("#A8CFF7"),
+)
+
+#let mitochondrion = parse-gff(
+  read("data/NC_012920.gff3"),
+  feature-types: ("CDS", "rRNA", "tRNA"),
+  label-attribute: "gene",
+).map(feature => (
+  ..feature,
+  color: mitochondrion_colors.at(feature.feature-type),
+))
+
+#render-circular-genome-map(
+  mitochondrion,
+  genome-length: 16569,
+  width: 75%,
+  inline-labels: true,
+  label-side: "strand",
+  coordinate-axis: true,
+  center-label: [*Human mitochondrion* \ 16,569 bp],
+)
+```
+
+#let mitochondrion_colors = (
+  "CDS": rgb("#F2D3DE"),
+  "rRNA": rgb("#C9DFA9"),
+  "tRNA": rgb("#A8CFF7"),
+)
+
+#let mitochondrion = parse-gff(
+  read("data/NC_012920.gff3"),
+  feature-types: ("CDS", "rRNA", "tRNA"),
+  label-attribute: "gene",
+).map(feature => (
+  ..feature,
+  color: mitochondrion_colors.at(feature.feature-type),
+))
+
+#figure(
+  render-circular-genome-map(
+    mitochondrion,
+    genome-length: 16569,
+    width: 75%,
+    inline-labels: true,
+    label-side: "strand",
+    coordinate-axis: true,
+    center-label: [*Human mitochondrion* \ 16,569 bp],
+  ),
+  caption: [Circular map of the human mitochondrial genome (RefSeq: NC_012920.1).],
+  supplement: none,
+  kind: image,
+)
+
+Overlaps are resolved as in linear maps, with rings instead of tracks. Features on the forward strand move outward and features on the reverse strand move inward. That is why _ATP8_ sits outside _ATP6_ in the map above. The `layout`, `resolve-overlaps`, `max-overlap`, and `track-gap` parameters work the same way. In the example below:
+
+- `layout: "separate-strands"` draws forward features outside the backbone and reverse features inside it.
+- `rotation` turns the map clockwise. Without rotation, the first position is at the top.
+- `scale-bar: true` draws a scale bar below the map. Its length is measured along the backbone, so the same distance looks longer on outer rings and shorter on inner ones.
+
+```typ
+#let f_plasmid = parse-gff(
+  read("data/NC_002483.gff3"),
+  feature-types: "CDS",
+  label-attribute: "gene",
+).map(feature => (
+  ..feature,
+  color: if feature.strand == 1 { rgb("#62B9F2") } else { rgb("#F7ED6C") },
+))
+
+#render-circular-genome-map(
+  f_plasmid,
+  genome-length: 99159,
+  width: 80%,
+  layout: "separate-strands",
+  rotation: 90deg,
+  label-size: 0.75em,
+  coordinate-axis: true,
+  scale-bar: true,
+  unit: "bp",
+  center-label: [*F plasmid* \ 99,159 bp],
+)
+```
+
+#let f_plasmid = parse-gff(
+  read("data/NC_002483.gff3"),
+  feature-types: "CDS",
+  label-attribute: "gene",
+).map(feature => (
+  ..feature,
+  color: if feature.strand == 1 { rgb("#62B9F2") } else { rgb("#F7ED6C") },
+))
+
+#figure(
+  render-circular-genome-map(
+    f_plasmid,
+    genome-length: 99159,
+    width: 80%,
+    layout: "separate-strands",
+    rotation: 90deg,
+    label-size: 0.75em,
+    coordinate-axis: true,
+    scale-bar: true,
+    unit: "bp",
+    center-label: [*F plasmid* \ 99,159 bp],
+  ),
+  caption: [Circular map of the F plasmid of _Escherichia coli_ K-12 (RefSeq: NC_002483.1), rotated by 90° and with one ring per strand.],
+  supplement: none,
+  kind: image,
+)
+
+A feature that crosses the origin can be written in two ways. On a 5,000 bp plasmid, `(start: 4800, end: 200)` and `(start: 4800, end: 5200)` draw the same feature. The second form is the one used in GFF3 files, and it requires `genome-length`. The order of the coordinates never sets the direction of a feature. A gene on the reverse strand between positions 200 and 900 must have `start: 200`, `end: 900`, and `strand: -1`. If you swap its coordinates, it covers the rest of the circle.
 
 = Working with phylogenetic trees
 
@@ -650,7 +855,7 @@ By default, the visualizations produced by `genotypst` are rendered using the de
 ```typ
 #context {
   show text: set text(font: "Libertinus Serif")
-  render-genome-map(f_plasmid_locus)
+  render-linear-genome-map(f_plasmid_locus)
 }
 ```
 
@@ -659,14 +864,14 @@ By default, the visualizations produced by `genotypst` are rendered using the de
   align: center + bottom,
   gutter: 0.8cm,
   figure(
-    render-genome-map(f_plasmid_locus),
+    render-linear-genome-map(f_plasmid_locus),
     caption: [Default document font.],
     supplement: none,
   ),
   figure(
     context {
       show text: set text(font: "Libertinus Serif")
-      render-genome-map(f_plasmid_locus)
+      render-linear-genome-map(f_plasmid_locus)
     },
     caption: [Custom font (Libertinus Serif).],
     supplement: none,

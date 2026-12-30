@@ -1,5 +1,6 @@
 #import "./alignment_backend.typ": _alignment-matrix-info, _resolve-matrix-name
 #import "../common/colors.typ": diverging-color-map
+#import "../common/layout_math.typ": _assert-length
 
 /// Retrieves a scoring matrix by name from the WASM plugin.
 ///
@@ -379,26 +380,35 @@
   color-map: diverging-color-map,
 ) = {
   let color-gradient = _resolve-colormap(color-map)
-  let view = _prepare-scoring-matrix-view(
-    scoring-matrix,
-    symbols,
-    triangle,
-    cell-size,
-  )
-  let limits = _get-scale-limits(view.scale-values, scale-limit)
-  let cells = _generate-cells(
-    view,
-    label-bold,
-    cell-stroke,
-    limits,
-    color-gradient,
-  )
+  context {
+    // Lengths may mix em and absolute parts, so they are validated in context.
+    let cell-size = _assert-length(
+      cell-size,
+      "cell-size must be positive.",
+      positive: true,
+    )
+    let gutter = _assert-length(gutter, "gutter must be non-negative.")
+    let view = _prepare-scoring-matrix-view(
+      scoring-matrix,
+      symbols,
+      triangle,
+      cell-size,
+    )
+    let limits = _get-scale-limits(view.scale-values, scale-limit)
+    let cells = _generate-cells(
+      view,
+      label-bold,
+      cell-stroke,
+      limits,
+      color-gradient,
+    )
 
-  block(breakable: false, grid(
-    columns: view.grid-columns,
-    rows: view.grid-rows,
-    gutter: gutter,
-    align: center + horizon,
-    ..cells
-  ))
+    block(breakable: false, grid(
+      columns: view.grid-columns,
+      rows: view.grid-rows,
+      gutter: gutter,
+      align: center + horizon,
+      ..cells
+    ))
+  }
 }

@@ -1,10 +1,12 @@
 //! GFF3 parsing and filtering.
 
-use bio::io::gff::{GffType, Reader, Record};
+use csv::{ReaderBuilder, StringRecord};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
-use std::io::Cursor;
+use std::fmt;
+
+/// Number of columns in a GFF3 feature line.
+const COLUMN_COUNT: usize = 9;
 
 #[derive(Deserialize)]
 struct ParseGffConfig {
@@ -75,15 +77,10 @@ impl ParseGffConfig {
             range.validate()?;
         }
 
-        self.strand_filter()?;
         if self.label_attribute.is_empty() {
             return Err("label_attribute must not be empty".into());
         }
         Ok(())
-    }
-
-    fn strand_filter(&self) -> Result<Option<StrandFilter>, String> {
-        Ok(self.strand)
     }
 }
 
@@ -113,19 +110,15 @@ impl RangeFilter {
     }
 }
 
-fn strip_fasta_tail(input: &str) -> Cow<'_, str> {
+fn strip_fasta_tail(input: &str) -> &str {
     let mut offset = 0;
     for line in input.split_inclusive('\n') {
-        let line_without_newline = line.strip_suffix('\n').unwrap_or(line);
-        let line_without_ending = line_without_newline
-            .strip_suffix('\r')
-            .unwrap_or(line_without_newline);
-        if line_without_ending.trim_end() == "##FASTA" {
-            return Cow::Borrowed(&input[..offset]);
+        if line.trim_end() == "##FASTA" {
+            return &input[..offset];
         }
         offset += line.len();
     }
-    Cow::Borrowed(input)
+    input
 }
 
 fn build_feature_type_filter(feature_types: &Option<Vec<String>>) -> Option<HashSet<&str>> {
@@ -201,15 +194,25 @@ fn parse_score(raw_score: &str, record_index: usize) -> Result<Option<f64>, Stri
     Ok(Some(score))
 }
 
-fn phase_to_wire(record: &Record, record_index: usize) -> Result<Option<u8>, String> {
-    record
-        .phase()
-        .clone()
-        .try_into()
-        .map_err(|_| format!("Invalid GFF3 phase in record {record_index}"))
+/// Parses the phase column. Integers other than 0, 1, and 2 are treated as undefined.
+fn parse_phase(raw_phase: &str, record_index: usize) -> Result<Option<u8>, String> {
+    if raw_phase == "." {
+        return Ok(None);
+    }
+
+    let phase = raw_phase
+        .parse::<u8>()
+        .map_err(|e| format!("Invalid GFF3 phase '{raw_phase}' in record {record_index}: {e}"))?;
+    Ok((phase < 3).then_some(phase))
 }
 
-fn decode_gff3_percent_escapes(input: &str, context: &str) -> Result<String, String> {
+fn parse_coordinate(raw: &str, record_index: usize, name: &str) -> Result<u64, String> {
+    raw.parse()
+        .map_err(|e| format!("Invalid GFF3 {name} '{raw}' in record {record_index}: {e}"))
+}
+
+/// Decodes percent escapes. `context` is only formatted when an error is reported.
+fn decode_gff3_percent_escapes(input: &str, context: fmt::Arguments) -> Result<String, String> {
     let bytes = input.as_bytes();
     if !bytes.contains(&b'%') {
         return Ok(input.to_string());
@@ -246,24 +249,48 @@ fn decode_record_field(
     record_index: usize,
     field_name: &str,
 ) -> Result<String, String> {
-    decode_gff3_percent_escapes(input, &format!("record {record_index} {field_name}"))
+    decode_gff3_percent_escapes(input, format_args!("record {record_index} {field_name}"))
 }
 
-fn record_attributes(
-    record: &Record,
+/// Removes a pair of quotes around a value. Other quotes are part of the text, such
+/// as the primes in `5'-3'`.
+fn trim_quotes(input: &str) -> &str {
+    ['"', '\'']
+        .into_iter()
+        .find_map(|quote| input.strip_prefix(quote)?.strip_suffix(quote))
+        .unwrap_or(input)
+}
+
+/// Parses the attributes column. Entries without a key or a value are skipped.
+fn parse_attributes(
+    raw_attributes: &str,
     record_index: usize,
 ) -> Result<BTreeMap<String, Vec<String>>, String> {
     let mut attributes: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (key, values) in record.attributes().iter_all() {
+    for attribute in raw_attributes.split(';') {
+        let Some((key, values)) = attribute.split_once('=') else {
+            continue;
+        };
+        let key = key.trim_start_matches(' ');
+        if values.contains('=') {
+            return Err(format!(
+                "Invalid GFF3 attribute '{key}' in record {record_index}: '=' in a value must be escaped as %3D"
+            ));
+        }
+        let key = trim_quotes(key);
+        if key.is_empty() || values.is_empty() {
+            continue;
+        }
+
         let decoded_key = decode_gff3_percent_escapes(
             key,
-            &format!("record {record_index} attribute key '{key}'"),
+            format_args!("record {record_index} attribute key '{key}'"),
         )?;
         let entry = attributes.entry(decoded_key).or_default();
-        for (value_index, value) in values.iter().enumerate() {
+        for (value_index, value) in values.split(',').enumerate() {
             entry.push(decode_gff3_percent_escapes(
-                value,
-                &format!("record {record_index} attribute '{key}' value {value_index}"),
+                trim_quotes(value),
+                format_args!("record {record_index} attribute '{key}' value {value_index}"),
             )?);
         }
     }
@@ -277,32 +304,36 @@ fn first_attribute_value(attributes: &BTreeMap<String, Vec<String>>, key: &str) 
         .cloned()
 }
 
-/// Converts a GFF record into a `GenomeMapFeature`.
+/// Converts a GFF record into a `GenomeMapFeature`, or `None` if it is filtered out.
 ///
-/// Takes `&mut Record` because `rust-bio` exposes the raw strand
-/// and score strings only through `strand_mut()` and `score_mut()`
-/// (the immutable `strand()`/`score()` accessors are lossy —
-/// they collapse ambiguous values and cannot represent
-/// floating-point scores, respectively).
+/// Attributes are the most expensive column to parse, so they are only read for
+/// records that pass every filter.
 fn record_to_feature(
-    record: &mut Record,
+    record: &StringRecord,
     record_index: usize,
     config: &ParseGffConfig,
-    strand_filter: Option<StrandFilter>,
     feature_type_filter: Option<&HashSet<&str>>,
     range_filter: Option<&NormalizedRange>,
 ) -> Result<Option<GenomeMapFeature>, String> {
-    let accession = decode_record_field(record.seqname(), record_index, "seqid")?;
-    let feature_type = decode_record_field(record.feature_type(), record_index, "feature type")?;
+    if record.len() != COLUMN_COUNT {
+        return Err(format!(
+            "Failed to parse GFF3 record {record_index}: expected {COLUMN_COUNT} columns, found {}",
+            record.len()
+        ));
+    }
+    let start = parse_coordinate(&record[3], record_index, "start")?;
+    let end = parse_coordinate(&record[4], record_index, "end")?;
+    let phase = parse_phase(&record[7], record_index)?;
+
+    let accession = decode_record_field(&record[0], record_index, "seqid")?;
+    let feature_type = decode_record_field(&record[2], record_index, "feature type")?;
 
     if feature_type_filter.is_some_and(|types| !types.contains(feature_type.as_str())) {
         return Ok(None);
     }
 
-    // rust-bio's strand() is lossy: it collapses "?", ".", and invalid values.
-    // The raw strand token is exposed only through strand_mut().
-    let strand = parse_strand(record.strand_mut().as_str(), record_index)?;
-    if !matches_strand_filter(strand, strand_filter) {
+    let strand = parse_strand(&record[6], record_index)?;
+    if !matches_strand_filter(strand, config.strand) {
         return Ok(None);
     }
 
@@ -310,8 +341,6 @@ fn record_to_feature(
         return Ok(None);
     }
 
-    let start = *record.start();
-    let end = *record.end();
     if start == 0 || end == 0 {
         return Err(format!(
             "Invalid GFF3 coordinates in record {record_index}: start and end must be >= 1"
@@ -329,12 +358,9 @@ fn record_to_feature(
         return Ok(None);
     };
 
-    let source = decode_record_field(record.source(), record_index, "source")?;
-    // rust-bio's score() parses only unsigned integers, but GFF3 scores may be
-    // floating point. The raw score token is exposed only through score_mut().
-    let score = parse_score(record.score_mut().as_str(), record_index)?;
-    let phase = phase_to_wire(record, record_index)?;
-    let attributes = record_attributes(record, record_index)?;
+    let source = decode_record_field(&record[1], record_index, "source")?;
+    let score = parse_score(&record[5], record_index)?;
+    let attributes = parse_attributes(&record[8], record_index)?;
     let label = first_attribute_value(&attributes, &config.label_attribute);
 
     let feature = GenomeMapFeature {
@@ -359,27 +385,34 @@ fn record_to_feature(
 fn parse_records(data: &str, config: &ParseGffConfig) -> Result<Vec<GenomeMapFeature>, String> {
     let feature_type_filter = build_feature_type_filter(&config.feature_types);
     let normalized_range = normalize_range(&config.range);
-    let strand_filter = config.strand_filter()?;
 
     let feature_text = strip_fasta_tail(data);
-    let cursor = Cursor::new(feature_text.as_bytes());
-    let mut reader = Reader::new(cursor, GffType::GFF3);
+    let mut reader = ReaderBuilder::new()
+        .delimiter(b'\t')
+        .has_headers(false)
+        // Quotes are literal in GFF3, and `record_to_feature` checks the columns.
+        .quoting(false)
+        .flexible(true)
+        .comment(Some(b'#'))
+        .from_reader(feature_text.as_bytes());
+    let mut record = StringRecord::new();
+    let mut record_index = 1;
     let mut features = Vec::new();
 
-    for (record_offset, result) in reader.records().enumerate() {
-        let record_index = record_offset + 1;
-        let mut record =
-            result.map_err(|e| format!("Failed to parse GFF3 record {record_index}: {e}"))?;
+    while reader
+        .read_record(&mut record)
+        .map_err(|e| format!("Failed to parse GFF3 record {record_index}: {e}"))?
+    {
         if let Some(feature) = record_to_feature(
-            &mut record,
+            &record,
             record_index,
             config,
-            strand_filter,
             feature_type_filter.as_ref(),
             normalized_range.as_ref(),
         )? {
             features.push(feature);
         }
+        record_index += 1;
     }
 
     Ok(features)
@@ -387,12 +420,11 @@ fn parse_records(data: &str, config: &ParseGffConfig) -> Result<Vec<GenomeMapFea
 
 pub fn parse_gff(data: &[u8], config: &[u8]) -> Result<Vec<u8>, String> {
     let data = std::str::from_utf8(data).map_err(|e| format!("Invalid UTF-8 in GFF3 data: {e}"))?;
-    let config: ParseGffConfig =
-        serde_json::from_slice(config).map_err(|e| format!("Invalid config JSON: {e}"))?;
+    let config: ParseGffConfig = crate::decode(config)?;
     config.validate()?;
 
     let features = parse_records(data, &config)?;
-    serde_json::to_vec(&features).map_err(|e| format!("Serialization failed: {e}"))
+    crate::encode(&features)
 }
 
 #[cfg(test)]
@@ -555,6 +587,87 @@ chr1	src	gene	1	10	.	+	.	ID=gene1;same%5Fkey=a;same_key=b
         values.sort();
 
         assert_eq!(values, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    #[test]
+    fn rejects_unescaped_equals_in_attribute_values() {
+        let data = "##gff-version 3\nchr1\tsrc\tgene\t1\t10\t.\t+\t.\tID=gene1;Note=x=y\n";
+        let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+
+        assert!(error.contains("attribute 'Note' in record 1"), "{error}");
+        assert!(error.contains("%3D"), "{error}");
+    }
+
+    #[test]
+    fn trims_quotes_and_skips_incomplete_attributes() {
+        let data = "##gff-version 3\nchr1\tsrc\tgene\t1\t10\t.\t+\t.\tID=gene1; Note=\"hi\",'there';empty=;flag;\n";
+        let features = parse_with_config(data, default_config());
+
+        let expected = BTreeMap::from([
+            ("ID".to_string(), vec!["gene1".to_string()]),
+            (
+                "Note".to_string(),
+                vec!["hi".to_string(), "there".to_string()],
+            ),
+        ]);
+        assert_eq!(features[0].attributes, expected);
+    }
+
+    #[test]
+    fn keeps_unpaired_quotes_in_attributes() {
+        let data = "chr1\tsrc\tgene\t1\t10\t.\t+\t.\tID=5'-3';Note=2',\"a,'\n";
+        let features = parse_with_config(data, default_config());
+
+        assert_eq!(features[0].label.as_deref(), Some("5'-3'"));
+        assert_eq!(features[0].attributes["Note"], ["2'", "\"a", "'"]);
+    }
+
+    #[test]
+    fn keeps_quotes_in_record_fields_as_text() {
+        let data =
+            "\"chr1\tsrc\tgene\t1\t10\t.\t+\t.\tID=a\nchr2\tsrc\tgene\t1\t10\t.\t+\t.\tID=b\n";
+        let features = parse_with_config(data, default_config());
+
+        assert_eq!(features.len(), 2);
+        assert_eq!(features[0].accession, "\"chr1");
+    }
+
+    #[test]
+    fn skips_attributes_whose_key_is_only_quotes() {
+        let data = "##gff-version 3\nchr1\tsrc\tgene\t1\t10\t.\t+\t.\t\"\"=foo;''=bar;ID=gene1\n";
+        let features = parse_with_config(data, default_config());
+
+        let expected = BTreeMap::from([("ID".to_string(), vec!["gene1".to_string()])]);
+        assert_eq!(features[0].attributes, expected);
+    }
+
+    #[test]
+    fn treats_out_of_range_phase_as_undefined() {
+        let data = "##gff-version 3\nchr1\tsrc\tCDS\t1\t10\t.\t+\t7\tID=cds1\n";
+        let features = parse_with_config(data, default_config());
+
+        assert_eq!(features[0].phase, None);
+    }
+
+    #[test]
+    fn reports_missing_columns() {
+        let data = "##gff-version 3\nchr1\tsrc\tgene\t1\t10\t.\t+\t.\n";
+        let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+
+        assert!(error.contains("expected 9 columns, found 8"), "{error}");
+
+        let data = "chr1\tsrc\tgene\t1\t10\t.\t+\t.\tID=a\nchr1\tsrc\tgene\t1\t10\t.\t+\t.\n";
+        let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+
+        assert!(error.contains("record 2: expected 9 columns"), "{error}");
+    }
+
+    #[test]
+    fn reports_extra_columns() {
+        let data = "chr1\tsrc\tgene\t1\t10\t.\t+\t.\tID=a\textra;Note=x\n";
+        let error = parse_gff(data.as_bytes(), &config_json(default_config())).unwrap_err();
+
+        assert!(error.contains("expected 9 columns, found 10"), "{error}");
     }
 
     #[test]

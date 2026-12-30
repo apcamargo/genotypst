@@ -1,7 +1,20 @@
-//! genome-map: Genome map layout and GFF3 parsing WASM plugin
+//! genome-map: Linear and circular genome map layout and GFF3 parsing WASM plugin
 
+mod circular;
+mod circular_labels;
+mod feature;
+mod geometry;
 mod gff;
-mod layout;
+mod inline;
+mod intervals;
+mod linear;
+mod linear_labels;
+#[cfg(test)]
+mod testing;
+mod tracks;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 #[cfg(target_arch = "wasm32")]
 use wasm_minimal_protocol::*;
@@ -9,25 +22,26 @@ use wasm_minimal_protocol::*;
 #[cfg(target_arch = "wasm32")]
 initiate_protocol!();
 
-#[cfg(target_arch = "wasm32")]
-fn unsupported_getrandom(_: &mut [u8]) -> Result<(), getrandom::Error> {
-    Err(getrandom::Error::UNSUPPORTED)
+fn decode<T: DeserializeOwned>(config: &[u8]) -> Result<T, String> {
+    serde_json::from_slice(config).map_err(|e| format!("Invalid config JSON: {e}"))
 }
 
-#[cfg(target_arch = "wasm32")]
-getrandom::register_custom_getrandom!(unsupported_getrandom);
+fn encode<T: Serialize>(response: &T) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(response).map_err(|e| format!("Serialization failed: {e}"))
+}
 
 #[cfg_attr(target_arch = "wasm32", wasm_func)]
-/// Full label layout pipeline: packing, vertical geometry, and leader routing.
-///
-/// Typst sends measured label geometry. Rust sorts by packing key, assigns
-/// dodge levels with first-fit, computes vertical positions, routes leader
-/// segments, and returns positioned labels.
-pub fn layout_labels(config: &[u8]) -> Result<Vec<u8>, String> {
-    let request: layout::LayoutRequest =
-        serde_json::from_slice(config).map_err(|e| format!("Invalid config JSON: {e}"))?;
-    let response = layout::compute_layout(&request)?;
-    serde_json::to_vec(&response).map_err(|e| format!("Serialization failed: {e}"))
+/// Full layout pipeline for linear maps: track assignment, label placement, and
+/// leader routing.
+pub fn layout_linear_map(config: &[u8]) -> Result<Vec<u8>, String> {
+    encode(&linear::compute_layout(&decode(config)?)?)
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_func)]
+/// Full layout pipeline for circular maps: track assignment, radius fitting, label
+/// placement, and leader routing.
+pub fn layout_circular_map(config: &[u8]) -> Result<Vec<u8>, String> {
+    encode(&circular::compute_layout(&decode(config)?)?)
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_func)]

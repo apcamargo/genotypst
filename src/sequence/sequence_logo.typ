@@ -1,7 +1,7 @@
 #import "../common/colors.typ": _light-gray
-#import "../common/strokes.typ": _default-axis-stroke
+#import "../common/strokes.typ": _default-axis-stroke, _resolve-stroke-thickness
 #import "../common/interval.typ": _resolve-1indexed-window
-#import "../common/layout_math.typ": _assert-length
+#import "../common/layout_math.typ": _assert-length, _render-width-is-valid
 #import "../common/axis_scale.typ": (
   _default-axis-label-gap, _draw-coordinate-axis, _tick-row-height,
 )
@@ -213,98 +213,112 @@
     sampling-correction,
     compute-conservation: stack-scale == "conservation",
   )
-  let logo-data = _get-logo-heights(
-    column-stats,
-    height,
-    config,
-    sequences.len(),
-    stack-scale: stack-scale,
-  )
+  context {
+    // Lengths may mix em and absolute parts, so they are validated and
+    // resolved in context.
+    assert(
+      _render-width-is-valid(width),
+      message: "width must be auto or a positive length, ratio, or relative width.",
+    )
+    let height = _assert-length(
+      height,
+      "height must be positive.",
+      positive: true,
+    )
+    let logo-data = _get-logo-heights(
+      column-stats,
+      height,
+      config,
+      sequences.len(),
+      stack-scale: stack-scale,
+    )
 
-  block(width: width)[
-    #layout(size => context {
-      // Lengths may mix em and absolute parts, so they are validated and
-      // resolved in context.
-      let axis-tick-height = if coordinate-axis {
-        _assert-length(
+    block(width: width)[
+      #layout(size => {
+        let n-cols = logo-data.len()
+        let col-width = size.width / n-cols
+        let glyph-metrics = _measure-logo-glyphs(config.chars)
+
+        let logo-grid = grid(
+          columns: (col-width,) * n-cols,
+          align: bottom,
+          row-gutter: 0pt,
+          ..logo-data.map(col => {
+            stack(
+              dir: ttb,
+              spacing: _logo-letter-gap,
+              ..col.map(l => _render-logo-letter(
+                l,
+                col-width,
+                palette-to-use,
+                glyph-metrics,
+              )),
+            )
+          })
+        )
+
+        if not coordinate-axis {
+          return logo-grid
+        }
+
+        let axis-label-size = _assert-length(
+          axis-label-size,
+          "axis-label-size must be positive.",
+          positive: true,
+        )
+        let axis-tick-height = _assert-length(
           axis-tick-height,
           "axis-tick-height must be positive.",
           positive: true,
         )
-      } else {
-        axis-tick-height
-      }
-      let axis-label-gap = if coordinate-axis {
-        _assert-length(axis-label-gap, "axis-label-gap must be non-negative.")
-      } else {
-        axis-label-gap
-      }
-      let axis-logo-gap = if coordinate-axis {
-        _assert-length(axis-logo-gap, "axis-logo-gap must be non-negative.")
-      } else {
-        axis-logo-gap
-      }
-      let n-cols = logo-data.len()
-      if n-cols == 0 { return }
-      let col-width = size.width / n-cols
-      let glyph-metrics = _measure-logo-glyphs(config.chars)
+        let axis-label-gap = _assert-length(
+          axis-label-gap,
+          "axis-label-gap must be non-negative.",
+        )
+        let axis-logo-gap = _assert-length(
+          axis-logo-gap,
+          "axis-logo-gap must be non-negative.",
+        )
+        let _ = _resolve-stroke-thickness(
+          axis-stroke,
+          "axis-stroke",
+          line.stroke,
+        )
 
-      let logo-grid = grid(
-        columns: (col-width,) * n-cols,
-        align: bottom,
-        row-gutter: 0pt,
-        ..logo-data.map(col => {
-          stack(
-            dir: ttb,
-            spacing: _logo-letter-gap,
-            ..col.map(l => _render-logo-letter(
-              l,
-              col-width,
-              palette-to-use,
-              glyph-metrics,
-            )),
-          )
-        })
-      )
+        let first-pos = window.actual-start + 1
+        let last-pos = window.actual-end
+        let axis-left = if n-cols == 1 { 0pt } else { col-width / 2 }
+        let axis-width = if n-cols == 1 {
+          size.width
+        } else {
+          size.width - col-width
+        }
+        let axis-top = _resolve-logo-height(logo-data) + axis-logo-gap
+        let total-height = (
+          axis-top
+            + _tick-row-height(
+              (str(last-pos),),
+              axis-label-size,
+              axis-tick-height,
+              axis-label-gap,
+            )
+        )
 
-      if not coordinate-axis {
-        return logo-grid
-      }
-
-      let first-pos = window.actual-start + 1
-      let last-pos = window.actual-end
-      let axis-left = if n-cols == 1 { 0pt } else { col-width / 2 }
-      let axis-width = if n-cols == 1 {
-        size.width
-      } else {
-        size.width - col-width
-      }
-      let axis-top = _resolve-logo-height(logo-data) + axis-logo-gap
-      let total-height = (
-        axis-top
-          + _tick-row-height(
-            (str(last-pos),),
-            axis-label-size,
+        box(width: size.width, height: total-height, {
+          place(top + left, logo-grid)
+          _draw-coordinate-axis(
+            first-pos,
+            last-pos,
+            axis-width,
+            axis-top,
             axis-tick-height,
             axis-label-gap,
+            axis-label-size,
+            axis-stroke,
+            axis-left: axis-left,
           )
-      )
-
-      box(width: size.width, height: total-height, {
-        place(top + left, logo-grid)
-        _draw-coordinate-axis(
-          first-pos,
-          last-pos,
-          last-pos - first-pos,
-          axis-width,
-          axis-top,
-          axis-tick-height,
-          axis-label-gap,
-          axis-label-size,
-          axis-stroke,
-          axis-left: axis-left,
-        )
+        })
       })
-    })
-  ]
+    ]
+  }
 }

@@ -121,3 +121,15 @@
     "resolved"
   }
 }
+
+/// Returns whether the available width is of no use for layout, as when content
+/// is measured without a container.
+///
+/// Must be called in context.
+///
+/// - width (length, auto, ratio, relative): Requested rendered width.
+/// - raw-width (length): Measured width.
+/// -> bool
+#let _width-is-unbounded(width, raw-width) = (
+  raw-width.pt().is-infinite() or _width-mode(width, raw-width) == "provisional"
+)
