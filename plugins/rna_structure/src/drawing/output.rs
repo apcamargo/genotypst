@@ -256,9 +256,9 @@ mod tests {
         let structure = "(((...)))";
         let input = validate(sequence, structure).unwrap();
 
-        // `rna_turtle` steps by exactly `unpaired_distance` between unpaired
+        // `rna-turtle` steps by exactly `unpaired_distance` between unpaired
         // neighbours, so a normalized layout must step by exactly 1.
-        let parsed = config::parse(br#"{"algorithm":"rna_turtle"}"#).unwrap();
+        let parsed = config::parse(br#"{"algorithm":"rna-turtle"}"#).unwrap();
         let layout = algorithms::layout(&parsed, &input.pair_table).unwrap();
         let response = into_response(input.base_pairs, layout).unwrap();
 

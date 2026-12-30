@@ -436,7 +436,7 @@ fn test_tree(structure: &str) -> (Vec<TreeNode>, RnaPuzzlerOptions) {
     let input =
         crate::drawing::validation::validate(&sequence, structure).expect("valid test input");
     let pair_table = &input.pair_table;
-    let options = match crate::drawing::config::parse(br#"{"algorithm":"rna_puzzler"}"#)
+    let options = match crate::drawing::config::parse(br#"{"algorithm":"rna-puzzler"}"#)
         .expect("default puzzler config must parse")
     {
         crate::drawing::config::LayoutConfig::RnaPuzzler(options) => options,

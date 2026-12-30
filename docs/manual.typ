@@ -303,7 +303,7 @@ The DNA and RNA palettes assign a distinct color to each nucleotide.
 
 To draw the predicted structure, pass the sequence and the returned dot-bracket structure to `render-rna-structure`. In the example below:
 
-- `layout: "rna_puzzler"` selects the RNApuzzler @wiegreffe_rnapuzzler_2019 layout algorithm.
+- `layout: "rna-puzzler"` selects the RNApuzzler @wiegreffe_rnapuzzler_2019 layout algorithm.
 - `show-nucleotide-circles: true` draws a circle around each nucleotide.
 - `palette: residue-palette.rna.default` colors the nucleotides with the default RNA palette.
 - `position-interval: 10` adds position ticks at intervals of 10 nucleotides.
@@ -314,7 +314,7 @@ To draw the predicted structure, pass the sequence and the returned dot-bracket 
   sequence,
   rna-structure-prediction.structure,
   width: 70mm,
-  layout: "rna_puzzler",
+  layout: "rna-puzzler",
   show-nucleotide-circles: true,
   palette: residue-palette.rna.default,
   position-interval: 10,
@@ -329,7 +329,7 @@ To draw the predicted structure, pass the sequence and the returned dot-bracket 
       sequence,
       rna-structure-prediction.structure,
       width: 70mm,
-      layout: "rna_puzzler",
+      layout: "rna-puzzler",
       show-nucleotide-circles: true,
       palette: residue-palette.rna.default,
       position-interval: 10,

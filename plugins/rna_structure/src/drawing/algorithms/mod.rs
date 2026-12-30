@@ -32,7 +32,7 @@ mod tests {
     use crate::drawing::testing::{balanced_structures_up_to_length, pair_table};
     use crate::drawing::{config, output};
 
-    const ALGORITHMS: [&str; 5] = ["radial", "naview", "rna_turtle", "rna_puzzler", "circular"];
+    const ALGORITHMS: [&str; 5] = ["radial", "naview", "rna-turtle", "rna-puzzler", "circular"];
 
     fn run(algorithm_config: &str, structure: &str) -> super::AlgorithmLayout {
         let parsed = config::parse(algorithm_config.as_bytes()).expect("config must parse");
@@ -42,8 +42,8 @@ mod tests {
     #[test]
     fn dot_bracket_structures_up_to_length_8_layout_cleanly() {
         // The failures in this sweep all contained `()`, a zero-length hairpin
-        // that defeated the unbounded helix walk shared by `rna_turtle` and
-        // `rna_puzzler`. It either panicked or corrupted geometry. Test every
+        // that defeated the unbounded helix walk shared by `rna-turtle` and
+        // `rna-puzzler`. It either panicked or corrupted geometry. Test every
         // balanced structure to cover this class of walk-escape bugs.
         let structures = balanced_structures_up_to_length(8);
         assert_eq!(
@@ -183,9 +183,9 @@ mod tests {
                     ..NaviewOptions::default()
                 }),
             ),
-            ("rna_turtle", LayoutConfig::RnaTurtle(turtle.clone())),
+            ("rna-turtle", LayoutConfig::RnaTurtle(turtle.clone())),
             (
-                "rna_puzzler",
+                "rna-puzzler",
                 LayoutConfig::RnaPuzzler(RnaPuzzlerOptions {
                     turtle,
                     ..RnaPuzzlerOptions::default()

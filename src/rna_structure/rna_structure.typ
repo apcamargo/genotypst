@@ -16,8 +16,8 @@
 #let _accepted-layouts = (
   "radial",
   "naview",
-  "rna_turtle",
-  "rna_puzzler",
+  "rna-turtle",
+  "rna-puzzler",
   "circular",
 )
 
@@ -101,7 +101,7 @@
 /// - layout-data (dictionary): Layout data from the RNA plugin.
 /// - config (dictionary): Validated render options with keys:
 ///   - backbone-bond-length (length): Resolved target backbone bond length.
-///   - minimum-connector-length (length): Resolved shortest visible backbone
+///   - min-connector-length (length): Resolved shortest visible backbone
 ///     connector.
 ///   - backbone-stroke (stroke, none): Backbone stroke.
 ///   - base-pair-stroke (stroke, none): Base-pair stroke.
@@ -122,7 +122,7 @@
 #let _prepare-rna-plan(sequence, layout-data, config) = {
   let (
     backbone-bond-length,
-    minimum-connector-length,
+    min-connector-length,
     backbone-stroke,
     base-pair-stroke,
     show-nucleotide-circles,
@@ -170,7 +170,7 @@
   )
   let backbone-half-stroke = resolved-backbone-stroke.thickness / 2 / 1pt
   let pair-half-stroke = resolved-base-pair-stroke.thickness / 2 / 1pt
-  let minimum-connector-length-pt = minimum-connector-length / 1pt
+  let min-connector-length-pt = min-connector-length / 1pt
   let backbone-bond-length-pt = backbone-bond-length / 1pt
   let tick-half-stroke = resolved-tick-stroke.thickness / 2 / 1pt
   let pair-style = resolved-base-pair-stroke.style
@@ -280,7 +280,7 @@
   // nominal connectors keep it only between circles; bare letters show a pair
   // as soon as the letters stop overlapping.
   let pair-minimum-visible-length = if show-nucleotide-circles {
-    minimum-connector-length-pt
+    min-connector-length-pt
   } else {
     0.0
   }
@@ -336,7 +336,7 @@
         second,
         backbone-half-stroke,
         none,
-        minimum-connector-length-pt,
+        min-connector-length-pt,
       )
       if line != none {
         backbone-primitives.push((kind: "line", index: lines.len()))
@@ -364,7 +364,7 @@
         span_rad: span-rad,
         endpoint_gap_pt: nucleotide-radius,
         half_stroke_pt: backbone-half-stroke,
-        minimum_visible_length_pt: minimum-connector-length-pt,
+        minimum_visible_length_pt: min-connector-length-pt,
       ))
     }
   }
@@ -779,11 +779,11 @@
 /// - width (length, auto, ratio, relative): Width of the visualization
 ///   (default: 100%).
 /// - height (length, auto): Height of the visualization (default: auto).
-/// - layout (str): Layout algorithm: "radial", "naview", "rna_turtle",
-///   "rna_puzzler", or "circular" (default: "radial").
+/// - layout (str): Layout algorithm: "radial", "naview", "rna-turtle",
+///   "rna-puzzler", or "circular" (default: "radial").
 /// - backbone-bond-length (length): Target backbone bond length between
 ///   consecutive nucleotides before scaling (default: 0.7em).
-/// - minimum-connector-length (length): Shortest visible length before a
+/// - min-connector-length (length): Shortest visible length before a
 ///   backbone connector is hidden (default: 1.2pt).
 /// - backbone-stroke (stroke, none): Stroke for sequence backbone lines. `none`
 ///   hides them (default: 1pt black solid).
@@ -822,7 +822,7 @@
   height: auto,
   layout: "radial",
   backbone-bond-length: 0.7em,
-  minimum-connector-length: 1.2pt,
+  min-connector-length: 1.2pt,
   backbone-stroke: _default-rna-backbone-stroke,
   base-pair-stroke: _default-rna-base-pair-stroke,
   show-nucleotide-circles: false,
@@ -902,9 +902,9 @@
       "backbone-bond-length must be positive.",
       positive: true,
     )
-    let minimum-connector-length = _assert-length(
-      minimum-connector-length,
-      "minimum-connector-length must be positive.",
+    let min-connector-length = _assert-length(
+      min-connector-length,
+      "min-connector-length must be positive.",
       positive: true,
     )
     let nucleotide-padding = _assert-length(
@@ -941,7 +941,7 @@
       let layout-data = _layout-data(sequence, structure, layout)
       let plan = _prepare-rna-plan(sequence, layout-data, (
         backbone-bond-length: backbone-bond-length,
-        minimum-connector-length: minimum-connector-length,
+        min-connector-length: min-connector-length,
         backbone-stroke: backbone-stroke,
         base-pair-stroke: base-pair-stroke,
         show-nucleotide-circles: show-nucleotide-circles,

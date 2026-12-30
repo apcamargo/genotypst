@@ -20,7 +20,7 @@
   sequence,
   prediction.structure,
   width: 85mm,
-  layout: "rna_puzzler",
+  layout: "rna-puzzler",
   show-nucleotide-circles: true,
   show-terminal-labels: true,
   palette: residue-palette.rna.default,

@@ -2548,7 +2548,7 @@ mod tests {
             let structure = "(((((.......)))))...((((....))))..";
             let mut pitches = Vec::new();
 
-            for algorithm in ["radial", "naview", "rna_turtle", "rna_puzzler", "circular"] {
+            for algorithm in ["radial", "naview", "rna-turtle", "rna-puzzler", "circular"] {
                 let response = fit_request(&request_from_layout(structure, algorithm))
                     .unwrap_or_else(|error| panic!("{algorithm} must fit: {error}"));
                 pitches.push((algorithm, median_line_length(&response)));

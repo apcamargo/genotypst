@@ -13,7 +13,7 @@ pub(crate) enum LayoutConfig {
 // Serde ignores `deny_unknown_fields` on unit variants, so these are empty
 // struct variants.
 #[derive(Debug, Deserialize)]
-#[serde(tag = "algorithm", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "algorithm", rename_all = "kebab-case", deny_unknown_fields)]
 enum LayoutRequest {
     Radial {},
     Naview {},
@@ -188,10 +188,10 @@ mod tests {
             (br#"{"algorithm":"naview"}"#, |c| {
                 matches!(c, LayoutConfig::Naview(_))
             }),
-            (br#"{"algorithm":"rna_turtle"}"#, |c| {
+            (br#"{"algorithm":"rna-turtle"}"#, |c| {
                 matches!(c, LayoutConfig::RnaTurtle(_))
             }),
-            (br#"{"algorithm":"rna_puzzler"}"#, |c| {
+            (br#"{"algorithm":"rna-puzzler"}"#, |c| {
                 matches!(c, LayoutConfig::RnaPuzzler(_))
             }),
             (br#"{"algorithm":"circular"}"#, |c| {

@@ -72,7 +72,7 @@ mod tests {
         "GCGGAUUUAGCUCAGUUGGGAGAGCGCCAGACUGAAGAUCUGGAGGUCCUGUGUUCGAUCCACAGAAUUCGCA";
     const TRNA_STRUCTURE: &str =
         "(((((((..((((........)))).(((((.......))))).....(((((.......)))))))))))).";
-    const ALGORITHMS: [&str; 5] = ["radial", "naview", "rna_turtle", "rna_puzzler", "circular"];
+    const ALGORITHMS: [&str; 5] = ["radial", "naview", "rna-turtle", "rna-puzzler", "circular"];
 
     fn layout_json(sequence: &str, structure: &str, algorithm: &str) -> Value {
         let config = format!(r#"{{"algorithm":"{algorithm}"}}"#);
@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn the_response_carries_only_typst_geometry() {
-        let response = layout_json(TRNA_SEQUENCE, TRNA_STRUCTURE, "rna_puzzler");
+        let response = layout_json(TRNA_SEQUENCE, TRNA_STRUCTURE, "rna-puzzler");
         let object = response.as_object().expect("response must be an object");
 
         let mut keys = object.keys().cloned().collect::<Vec<_>>();
@@ -196,7 +196,7 @@ mod tests {
             assert_eq!(keys, ["control_i", "control_j"]);
         }
 
-        for algorithm in ["radial", "naview", "rna_turtle", "rna_puzzler"] {
+        for algorithm in ["radial", "naview", "rna-turtle", "rna-puzzler"] {
             let response = layout_json("AAAAAAAAA", "(((...)))", algorithm);
             assert!(
                 response.get("pair_curves").is_none(),
